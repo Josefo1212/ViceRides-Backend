@@ -6,14 +6,16 @@ Contexto persistente para sesiones de trabajo (alineado con `constitucion.md` y 
 
 ## 1. Estado actual del repositorio
 
-- **Fase actual:** Fase 1 — `auth-service`. Spec **`001-auth-schema` implementada y verificada**; spec **`002-registro-login` aprobada** con **plan y modelo de datos redactados** (compuerta de Plan abierta). Siguiente tras aprobar el plan: `tasks.md` e implementación.
+- **Fase actual:** Fase 1 — `auth-service`. Specs **`001-auth-schema`** y **`002-registro-login` implementadas y verificadas**. Siguiente: **`003-jwt-refresh`** (nueva spec → compuerta de Spec).
 - **Orden de implementación (`constitucion.md` Art. 9.6 y `agent.md` §7):**
   `auth-service` → `api-viajes` → `api-delivery` → `etl-worker`.
-- **Artefactos vigentes:** `auth-service/specs/001-auth-schema/{spec.md,plan.md,data-model.md,tasks.md}` y `auth-service/specs/002-registro-login/{spec.md,plan.md,data-model.md}`.
-- **002 (alcance):** `POST /register` (alta atómica persona + usuario + `usuario_perfil` con perfil `Pasajero`), lógica de login con **argon2id** y **bloqueo por intentos**; `/login` lo expone `003`. Sin tokens, sin `actions`, sin migraciones. Contrato HTTP en inglés `camelCase`; dominio en español.
+- **Artefactos vigentes:** `auth-service/specs/001-auth-schema/{spec.md,plan.md,data-model.md,tasks.md}` y `auth-service/specs/002-registro-login/{spec.md,plan.md,data-model.md,tasks.md}`.
+- **002 (implementado):** `POST /register` (alta atómica persona + usuario + `usuario_perfil` con perfil `Pasajero`) y la **lógica** de login con argon2id y bloqueo por intentos (BO `Usuario`); `/login` lo expone `003`. Sin tokens, sin `actions`, sin migraciones. Contrato HTTP en inglés `camelCase`; dominio en español.
 - **Constitución vigente:** `constitucion.md` **v3.0.0**.
 - **Código de 001:** `auth-service/src/{config,errors,lib,database,bo/Security,security,routes,app.ts,index.ts}`, `scripts/db-migrate.mjs` y `test/{unit,integration}`. Verde: lint, typecheck, format, 9 unitarias y 5 de integración (Neon).
+- **Código de 002:** `src/config/env.ts` (argon2/bloqueo), `src/services/PasswordService.ts`, `src/bo/Security/{lockout.ts,Usuario.ts,loader.ts,queries.yaml}`, `src/dtos/{registro,login}.dto.ts`, `src/errors/ErrorNegocio.ts` (+5 códigos), `src/routes/authRoutes.ts` (`POST /register`), `scripts/copy-assets.mjs`. Verde: lint, typecheck, format, **28 unitarias** y **17 de integración** (Neon); build + humo del `dist/` OK.
 - **Nota de stack:** `typescript` fijado en **6.0.3** (TS 7.x no es soportado todavía por `typescript-eslint`).
+- **Entorno de desarrollo:** la BD de desarrollo (Neon) tiene el esquema pero **sin datos semilla**; las pruebas de integración crean y limpian sus propios datos (incluido el perfil `Pasajero` si falta) y se ejecutan con `fileParallelism: false`.
 - **Estilo de código:** toda función se declara como **flecha** (`const fn = (…) => …`); sintaxis moderna, estándar y eficiente, sin relleno. **Excepción:** métodos de clase (los BO deben vivir en el prototipo, Art. 4.5). Documentado en `agent.md` §6.
 
 ## 2. Decisiones operativas vigentes

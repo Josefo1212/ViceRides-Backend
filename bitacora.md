@@ -91,3 +91,22 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Plan y modelo de datos de 002 aprobados** por el responsable. Convención confirmada: **contrato HTTP en inglés `camelCase`**, dominio/`userContext` en español.
 - **`auth-service/specs/002-registro-login/tasks.md` creado** (borrador, esperando aprobación): T-001…T-011 en 4 fases (config/utilidades de seguridad; datos y BO; ruta y cableado; verificación).
 - **Estado:** compuerta de Tasks abierta. No se escribe código de producción hasta la aprobación.
+
+## 2026-11-16 — Implementación de 002 (registro y autenticación de credenciales)
+
+- **`tasks.md` de 002 aprobado** por el responsable; se pidió **un commit por tarea**.
+- **Commit base del repositorio** creado (`chore: baseline del repositorio (001-auth-schema implementado)`) y luego **un commit por tarea** T-001…T-010 (T-009 es solo verificación, sin cambios de archivos).
+- **Hallazgo de entorno:** la **BD de desarrollo (Neon) tenía el esquema pero sin datos semilla** (0 perfiles, 0 ciudades, 0 subsistemas); `init.sql` no se puede re-ejecutar por su guardia. Decisión del responsable: **las pruebas crean y limpian sus propios datos** (incluido el perfil `Pasajero` si falta); no se alteró la BD fuera de las pruebas.
+- **Implementación (T-001…T-010):**
+  - `src/config/env.ts` + `.env.example`: `ARGON2_MEMORY_KIB` (19456), `ARGON2_TIME_COST` (2), `ARGON2_PARALLELISM` (1), `AUTH_MAX_INTENTOS` (5), `AUTH_BLOQUEO_MINUTOS` (15), `AUTH_PASSWORD_MIN_LENGTH` (8).
+  - `src/services/PasswordService.ts`: factory `createPasswordService` (argon2id + `verifyDummy` con hash señuelo precomputado).
+  - `src/bo/Security/lockout.ts`: política pura (`estaBloqueado`, `siguienteFallo`).
+  - `src/bo/Security/loader.ts` ampliado (description opcional, validación de `$n` vs `params.length`, helper `bind`) y `queries.yaml` con 7 sentencias del subsistema Security.
+  - `src/dtos/{registro,login}.dto.ts`: Zod con normalización de `email`/`username` y contraseña configurable.
+  - `src/errors/ErrorNegocio.ts` + `src/lib/problem.ts`: `VALIDATION_ERROR` (400), `AUTH_DUPLICATE` (409), `AUTH_INVALID_CREDENTIALS` (401, genérico), `AUTH_ACCOUNT_DISABLED` (403), `AUTH_ACCOUNT_LOCKED` (423).
+  - `src/bo/Security/Usuario.ts`: `registrar` (transacción persona+usuario+`usuario_perfil` con perfil `Pasajero`; `23505`→`AUTH_DUPLICATE`, `23503`→`VALIDATION_ERROR`) y `verificarCredenciales` (bloqueo + argon2id + reset/`ultimo_acceso`; `updated_at` por aplicación).
+  - `src/routes/authRoutes.ts`: `POST /register` (Zod + `201 { ok, data }`); `src/app.ts` construye `PasswordService`/política y carga `queries.yaml`; `src/index.ts` pasa `config`.
+  - `scripts/copy-assets.mjs` + script `build`: copia los `*.yaml` de `src/` a `dist/` (necesario para arrancar el build; el catálogo no lo emite `tsc`).
+  - Pruebas: unitarias `password`, `lockout`, `registro.dto`, `login.dto`, `loader` y ampliaciones de `config`/`problem`; integración `registro` (AC-001…AC-005) y `login` (AC-006…AC-011) con fixtures temporales (`test/integration/support/auth-fixtures.ts`) que se limpian al terminar. `fileParallelism: false` para evitar carreras sobre el perfil `Pasajero`.
+- **Verificación:** `pnpm run lint`, `pnpm run typecheck` y `pnpm run format` sin advertencias; **28/28** unitarias y **17/17** de integración (Neon) en verde; build + humo del `dist/`: `/healthz` 200, `/readyz` 200, `/register` inválido → 400 `problem+json`, `SIGTERM` → apagado ordenado; BD de desarrollo devuelta a su estado (0 filas de prueba).
+- **Estado:** spec 002 **implementada y verificada**. Siguiente: **003-jwt-refresh** (emisión de JWT, `/login`, `/refresh`, `/logout`, JWKS).
