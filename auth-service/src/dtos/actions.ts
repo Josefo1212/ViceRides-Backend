@@ -1,0 +1,20 @@
+import { z } from 'zod';
+
+/**
+ * Registro de esquemas Zod por `action` (Art. 3.6).
+ *
+ * Cada `action` pública DEBE tener aquí su esquema; una `action` sin esquema NO
+ * se ejecuta (`validate` responde `500 INTERNAL_ERROR` y el arranque la avisa
+ * por log). El catálogo completo llega con las `actions` de `005`.
+ */
+export const actionSchemas = {
+  /** Datos públicos del usuario autenticado (BO `Security.Perfil.miPerfil`). */
+  GET_MY_PROFILE: z.strictObject({}),
+} as const;
+
+export type ActionName = keyof typeof actionSchemas;
+
+const REGISTRY: Record<string, z.ZodType> = actionSchemas;
+
+/** Esquema de una `action`, o `undefined` si no está registrada. */
+export const schemaFor = (action: string): z.ZodType | undefined => REGISTRY[action];
