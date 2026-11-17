@@ -69,3 +69,55 @@ ReiniciarIntentos:
     UPDATE usuario
     SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = now(), updated_at = now()
     WHERE id = $1
+
+InsertarRefreshToken:
+  description: 'Alta de un refresh token (login y rotación)'
+  params: [usuarioId, familiaId, tokenHash, expiraEn, ip, userAgent]
+  sql: >-
+    INSERT INTO refresh_token (usuario_id, familia_id, token_hash, expira_en, ip, user_agent)
+    VALUES ($1, $2, $3, $4, $5, $6)
+    RETURNING id, expira_en
+
+BuscarRefreshTokenBloqueando:
+  description: 'Refresh por hash con bloqueo de fila (rotación)'
+  params: [tokenHash]
+  sql: >-
+    SELECT id, usuario_id, familia_id, expira_en, revocado_en
+    FROM refresh_token
+    WHERE token_hash = $1
+    FOR UPDATE
+
+BuscarRefreshToken:
+  description: 'Refresh por hash (lectura, logout)'
+  params: [tokenHash]
+  sql: >-
+    SELECT id, usuario_id, familia_id, expira_en, revocado_en
+    FROM refresh_token
+    WHERE token_hash = $1
+    LIMIT 1
+
+RevocarRefreshToken:
+  description: 'Marca la fila rotada con revocado_en y reemplazado_por'
+  params: [id, reemplazadoPor]
+  sql: >-
+    UPDATE refresh_token
+    SET revocado_en = now(), reemplazado_por = $2
+    WHERE id = $1
+
+RevocarFamilia:
+  description: 'Revoca todas las filas activas de una familia'
+  params: [familiaId]
+  sql: >-
+    UPDATE refresh_token
+    SET revocado_en = now()
+    WHERE familia_id = $1 AND revocado_en IS NULL
+
+ObtenerUsuarioSesion:
+  description: 'Datos del usuario (activo, email, username) para la sesión'
+  params: [usuarioId]
+  sql: >-
+    SELECT u.id, u.username, u.activo, p.email
+    FROM usuario u
+    JOIN persona p ON p.id = u.persona_id
+    WHERE u.id = $1
+    LIMIT 1

@@ -51,6 +51,12 @@ describe('bo/Security/loader', () => {
         'BuscarCredenciales',
         'RegistrarIntentoFallido',
         'ReiniciarIntentos',
+        'InsertarRefreshToken',
+        'BuscarRefreshTokenBloqueando',
+        'BuscarRefreshToken',
+        'RevocarRefreshToken',
+        'RevocarFamilia',
+        'ObtenerUsuarioSesion',
       ]),
     );
   });
