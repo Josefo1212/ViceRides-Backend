@@ -2,9 +2,70 @@
 #
 # Formato:
 #   NOMBRE_DE_QUERY:
-#     sql: "SELECT ... WHERE id = :id"
-#     params: [id]
+#     description: "para qué sirve"        # opcional
+#     params: [nombre1, nombre2]           # en el orden de $1..$n
+#     sql: "SELECT ... WHERE col = $1"
 #
-# Vacío en 001. Los BO del subsistema Security (specs 002–004) agregan aquí sus
-# consultas. Nunca se concatena SQL: siempre parámetros por nombre.
-{}
+# Nunca se concatena SQL: siempre parámetros por nombre (Art. 2.5). El loader
+# valida al arrancar que el `$n` más alto coincide con `params.length`.
+
+InsertarPersona:
+  description: 'Alta de persona (registro)'
+  params: [cedula, nombres, apellidos, email, telefono, fechaNacimiento, ciudadId]
+  sql: >-
+    INSERT INTO persona (cedula, nombres, apellidos, email, telefono, fecha_nacimiento, ciudad_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7)
+    RETURNING id
+
+InsertarUsuario:
+  description: 'Alta de usuario con el hash de la contraseña'
+  params: [personaId, username, passwordHash]
+  sql: >-
+    INSERT INTO usuario (persona_id, username, password_hash)
+    VALUES ($1, $2, $3)
+    RETURNING id
+
+AsignarPerfilPorNombre:
+  description: 'Asigna a un usuario el perfil indicado por nombre'
+  params: [usuarioId, nombrePerfil]
+  sql: >-
+    INSERT INTO usuario_perfil (usuario_id, perfil_id)
+    SELECT $1, id FROM perfil WHERE nombre_perfil = $2
+    RETURNING perfil_id
+
+ObtenerPerfiles:
+  description: 'Perfiles de un usuario'
+  params: [usuarioId]
+  sql: >-
+    SELECT p.id, p.nombre_perfil
+    FROM perfil p
+    JOIN usuario_perfil up ON up.perfil_id = p.id
+    WHERE up.usuario_id = $1
+    ORDER BY p.id
+
+BuscarCredenciales:
+  description: 'Credenciales y estado de bloqueo por username o email'
+  params: [identifier]
+  sql: >-
+    SELECT u.id, u.username, u.password_hash, u.activo, u.intentos_fallidos,
+           u.bloqueado_hasta, p.email
+    FROM usuario u
+    JOIN persona p ON p.id = u.persona_id
+    WHERE u.username = $1 OR p.email = $1
+    LIMIT 1
+
+RegistrarIntentoFallido:
+  description: 'Incrementa los intentos y fija el bloqueo temporal si aplica'
+  params: [usuarioId, intentosFallidos, bloqueadoHasta]
+  sql: >-
+    UPDATE usuario
+    SET intentos_fallidos = $2, bloqueado_hasta = $3, updated_at = now()
+    WHERE id = $1
+
+ReiniciarIntentos:
+  description: 'Acierto: reinicia intentos, limpia bloqueo y marca ultimo_acceso'
+  params: [usuarioId]
+  sql: >-
+    UPDATE usuario
+    SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = now(), updated_at = now()
+    WHERE id = $1
