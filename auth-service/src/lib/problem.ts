@@ -18,6 +18,11 @@ const TITLES: Record<ErrorCode, string> = {
   CONFLICT: 'Conflict',
   INTERNAL_ERROR: 'Internal Server Error',
   SERVICE_UNAVAILABLE: 'Service Unavailable',
+  VALIDATION_ERROR: 'Validation Error',
+  AUTH_DUPLICATE: 'Conflict',
+  AUTH_INVALID_CREDENTIALS: 'Unauthorized',
+  AUTH_ACCOUNT_DISABLED: 'Forbidden',
+  AUTH_ACCOUNT_LOCKED: 'Locked',
 };
 
 /** Traduce un `ErrorNegocio` a un cuerpo `problem+json` sin filtrar detalles internos. */

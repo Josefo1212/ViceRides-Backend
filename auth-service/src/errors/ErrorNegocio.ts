@@ -6,7 +6,12 @@ export type ErrorCode =
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'INTERNAL_ERROR'
-  | 'SERVICE_UNAVAILABLE';
+  | 'SERVICE_UNAVAILABLE'
+  | 'VALIDATION_ERROR'
+  | 'AUTH_DUPLICATE'
+  | 'AUTH_INVALID_CREDENTIALS'
+  | 'AUTH_ACCOUNT_DISABLED'
+  | 'AUTH_ACCOUNT_LOCKED';
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
   BAD_REQUEST: 400,
@@ -16,6 +21,11 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   CONFLICT: 409,
   INTERNAL_ERROR: 500,
   SERVICE_UNAVAILABLE: 503,
+  VALIDATION_ERROR: 400,
+  AUTH_DUPLICATE: 409,
+  AUTH_INVALID_CREDENTIALS: 401,
+  AUTH_ACCOUNT_DISABLED: 403,
+  AUTH_ACCOUNT_LOCKED: 423,
 };
 
 /**
@@ -46,5 +56,26 @@ export class ErrorNegocio extends Error {
 
   static serviceUnavailable(message = 'Servicio no disponible'): ErrorNegocio {
     return new ErrorNegocio('SERVICE_UNAVAILABLE', message);
+  }
+
+  static validation(message = 'Datos inválidos'): ErrorNegocio {
+    return new ErrorNegocio('VALIDATION_ERROR', message);
+  }
+
+  static duplicate(message = 'El recurso ya existe'): ErrorNegocio {
+    return new ErrorNegocio('AUTH_DUPLICATE', message);
+  }
+
+  /** Mensaje genérico: nunca revela si la cuenta existe (FR-012, AC-010). */
+  static invalidCredentials(): ErrorNegocio {
+    return new ErrorNegocio('AUTH_INVALID_CREDENTIALS', 'Credenciales inválidas');
+  }
+
+  static accountDisabled(): ErrorNegocio {
+    return new ErrorNegocio('AUTH_ACCOUNT_DISABLED', 'La cuenta está deshabilitada');
+  }
+
+  static accountLocked(): ErrorNegocio {
+    return new ErrorNegocio('AUTH_ACCOUNT_LOCKED', 'La cuenta está bloqueada temporalmente');
   }
 }

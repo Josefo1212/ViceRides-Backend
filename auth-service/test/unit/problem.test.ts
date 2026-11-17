@@ -21,4 +21,23 @@ describe('lib/problem', () => {
     expect(problem.detail).toBeUndefined();
     expect(problem.instance).toBeUndefined();
   });
+
+  it('T-006: mapea los códigos nuevos a su status y título', () => {
+    const casos = [
+      [ErrorNegocio.validation(), 400, 'Validation Error'],
+      [ErrorNegocio.duplicate(), 409, 'Conflict'],
+      [ErrorNegocio.invalidCredentials(), 401, 'Unauthorized'],
+      [ErrorNegocio.accountDisabled(), 403, 'Forbidden'],
+      [ErrorNegocio.accountLocked(), 423, 'Locked'],
+    ] as const;
+    for (const [error, status, title] of casos) {
+      expect(problemFromError(error)).toMatchObject({ status, title, code: error.code });
+    }
+  });
+
+  it('AC-010: credenciales inválidas usan un mensaje genérico y estable', () => {
+    const error = ErrorNegocio.invalidCredentials();
+    expect(error.code).toBe('AUTH_INVALID_CREDENTIALS');
+    expect(error.message).toBe('Credenciales inválidas');
+  });
 });
