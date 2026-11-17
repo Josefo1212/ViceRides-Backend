@@ -12,7 +12,8 @@ export type ErrorCode =
   | 'AUTH_INVALID_CREDENTIALS'
   | 'AUTH_ACCOUNT_DISABLED'
   | 'AUTH_ACCOUNT_LOCKED'
-  | 'AUTH_REFRESH_INVALID';
+  | 'AUTH_REFRESH_INVALID'
+  | 'AUTH_TOKEN_INVALID';
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
   BAD_REQUEST: 400,
@@ -28,6 +29,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   AUTH_ACCOUNT_DISABLED: 403,
   AUTH_ACCOUNT_LOCKED: 423,
   AUTH_REFRESH_INVALID: 401,
+  AUTH_TOKEN_INVALID: 401,
 };
 
 /**
@@ -84,5 +86,15 @@ export class ErrorNegocio extends Error {
   /** Refresh ausente, mal formado, expirado, revocado o reutilizado (FR-013). */
   static refreshInvalid(): ErrorNegocio {
     return new ErrorNegocio('AUTH_REFRESH_INVALID', 'Sesión inválida o expirada');
+  }
+
+  /** Access token ausente, mal formado, expirado o revocado (FR-005). */
+  static tokenInvalid(): ErrorNegocio {
+    return new ErrorNegocio('AUTH_TOKEN_INVALID', 'Token de acceso inválido o expirado');
+  }
+
+  /** Sin permiso para la `action` o `action` desconocida (deny by default, FR-006). */
+  static forbidden(message = 'No autorizado para esta acción'): ErrorNegocio {
+    return new ErrorNegocio('FORBIDDEN', message);
   }
 }

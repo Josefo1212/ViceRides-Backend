@@ -51,4 +51,26 @@ describe('lib/problem', () => {
       code: 'AUTH_REFRESH_INVALID',
     });
   });
+
+  it('T-002/AC-005…AC-007: mapea AUTH_TOKEN_INVALID a 401 Unauthorized', () => {
+    const error = ErrorNegocio.tokenInvalid();
+    expect(error.code).toBe('AUTH_TOKEN_INVALID');
+    expect(error.status).toBe(401);
+    expect(problemFromError(error)).toMatchObject({
+      status: 401,
+      title: 'Unauthorized',
+      code: 'AUTH_TOKEN_INVALID',
+    });
+  });
+
+  it('T-002/AC-008: mapea forbidden a 403 Forbidden', () => {
+    const error = ErrorNegocio.forbidden();
+    expect(error.code).toBe('FORBIDDEN');
+    expect(error.status).toBe(403);
+    expect(problemFromError(error)).toMatchObject({
+      status: 403,
+      title: 'Forbidden',
+      code: 'FORBIDDEN',
+    });
+  });
 });
