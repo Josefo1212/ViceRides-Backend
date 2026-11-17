@@ -1,7 +1,17 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from '../../src/config/env.js';
 
-const validEnv = { DATABASE_URL: 'postgresql://user:pass@host/db?sslmode=require' };
+// Par Ed25519 efímero para las pruebas: nunca se versiona (el real vive en `.env`).
+const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+const escapedPem = (key: typeof privateKey, type: 'pkcs8' | 'spki'): string =>
+  key.export({ type, format: 'pem' }).toString().trim().replace(/\n/g, '\\n');
+
+const validEnv = {
+  DATABASE_URL: 'postgresql://user:pass@host/db?sslmode=require',
+  JWT_PRIVATE_KEY: escapedPem(privateKey, 'pkcs8'),
+  JWT_PUBLIC_KEY: escapedPem(publicKey, 'spki'),
+};
 
 describe('config/env', () => {
   it('AC-001/NFR-006: aplica defaults y devuelve un objeto congelado', () => {
@@ -59,5 +69,42 @@ describe('config/env', () => {
     expect(() => loadConfig({ ...validEnv, AUTH_PASSWORD_MIN_LENGTH: '4' })).toThrowError(
       /AUTH_PASSWORD_MIN_LENGTH/,
     );
+  });
+
+  it('T-001: aplica los defaults de JWT y cookie', () => {
+    const config = loadConfig(validEnv);
+    expect(config.JWT_ALG).toBe('EdDSA');
+    expect(config.JWT_KID).toBe('auth-1');
+    expect(config.JWT_ISSUER).toBe('viceRides-auth');
+    expect(config.JWT_AUDIENCE).toBe('viceRides');
+    expect(config.ACCESS_TOKEN_TTL_MIN).toBe(15);
+    expect(config.REFRESH_TOKEN_TTL_DIAS).toBe(7);
+    expect(config.REFRESH_COOKIE_NAME).toBe('vr_refresh');
+    expect(config.REFRESH_COOKIE_PATH).toBe('/api/auth');
+    expect(config.COOKIE_SECURE).toBe(true);
+  });
+
+  it('T-001: normaliza los saltos de línea escapados del PEM', () => {
+    const config = loadConfig(validEnv);
+    expect(config.JWT_PRIVATE_KEY).toContain('\n');
+    expect(config.JWT_PRIVATE_KEY).not.toContain('\\n');
+    expect(config.JWT_PUBLIC_KEY.startsWith('-----BEGIN PUBLIC KEY-----\n')).toBe(true);
+  });
+
+  it('T-001: exige las claves JWT y nombra la que falta', () => {
+    expect(() =>
+      loadConfig({ DATABASE_URL: validEnv.DATABASE_URL, JWT_PUBLIC_KEY: validEnv.JWT_PUBLIC_KEY }),
+    ).toThrowError(/JWT_PRIVATE_KEY/);
+    expect(() =>
+      loadConfig({
+        DATABASE_URL: validEnv.DATABASE_URL,
+        JWT_PRIVATE_KEY: validEnv.JWT_PRIVATE_KEY,
+      }),
+    ).toThrowError(/JWT_PUBLIC_KEY/);
+  });
+
+  it('T-001: interpreta COOKIE_SECURE=false como booleano falso', () => {
+    const config = loadConfig({ ...validEnv, COOKIE_SECURE: 'false' });
+    expect(config.COOKIE_SECURE).toBe(false);
   });
 });

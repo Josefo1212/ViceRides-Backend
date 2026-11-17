@@ -5,6 +5,16 @@ import { z } from 'zod';
 // llegan por el entorno y este archivo no pisa lo ya definido.
 loadDotenv({ quiet: true });
 
+/**
+ * Clave PEM obligatoria. Acepta el valor con saltos de línea escapados (`\n`)
+ * en una sola línea del `.env` y los normaliza a saltos reales (NFR-005).
+ */
+const pem = () =>
+  z
+    .string()
+    .min(1)
+    .transform((value) => value.replace(/\\n/g, '\n'));
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   SERVICE_NAME: z.string().min(1).default('auth-service'),
@@ -30,6 +40,25 @@ const envSchema = z.object({
   AUTH_MAX_INTENTOS: z.coerce.number().int().min(1).default(5),
   AUTH_BLOQUEO_MINUTOS: z.coerce.number().int().min(1).default(15),
   AUTH_PASSWORD_MIN_LENGTH: z.coerce.number().int().min(8).default(8),
+
+  // JWT de acceso (003, FR-003). Las claves llegan con los saltos de línea
+  // escapados (`\n`) para caber en una sola línea del `.env`.
+  JWT_ALG: z.literal('EdDSA').default('EdDSA'),
+  JWT_KID: z.string().min(1).default('auth-1'),
+  JWT_ISSUER: z.string().min(1).default('viceRides-auth'),
+  JWT_AUDIENCE: z.string().min(1).default('viceRides'),
+  JWT_PRIVATE_KEY: pem(),
+  JWT_PUBLIC_KEY: pem(),
+  ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().min(1).default(15),
+
+  // Refresh token y cookie (003, FR-004, FR-005).
+  REFRESH_TOKEN_TTL_DIAS: z.coerce.number().int().min(1).default(7),
+  REFRESH_COOKIE_NAME: z.string().min(1).default('vr_refresh'),
+  REFRESH_COOKIE_PATH: z.string().min(1).default('/api/auth'),
+  COOKIE_SECURE: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
 });
 
 /** Configuración tipada del servicio (inmutable una vez validada). */
