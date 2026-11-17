@@ -57,6 +57,8 @@ describe('bo/Security/loader', () => {
         'RevocarRefreshToken',
         'RevocarFamilia',
         'ObtenerUsuarioSesion',
+        'CargarActionMap',
+        'CargarPermissionMethodMap',
       ]),
     );
   });

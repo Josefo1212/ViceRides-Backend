@@ -121,3 +121,25 @@ ObtenerUsuarioSesion:
     JOIN persona p ON p.id = u.persona_id
     WHERE u.id = $1
     LIMIT 1
+
+CargarActionMap:
+  description: 'ActionMap: action -> (subsistema, clase, metodo) activos'
+  sql: >-
+    SELECT s.nombre AS subsistema, c.nombre AS clase, m.nombre AS metodo, m.action
+    FROM metodo m
+    JOIN clase c ON c.id = m.clase_id
+    JOIN subsistema s ON s.id = c.subsistema_id
+    WHERE m.activo AND c.activo AND s.activo
+    ORDER BY m.action
+
+CargarPermissionMethodMap:
+  description: 'PermissionMethodMap: Subsistema_Clase_metodo_perfilId de perfiles activos'
+  sql: >-
+    SELECT s.nombre AS subsistema, c.nombre AS clase, m.nombre AS metodo, pm.perfil_id
+    FROM permiso_metodo pm
+    JOIN metodo m ON m.id = pm.metodo_id
+    JOIN clase c ON c.id = m.clase_id
+    JOIN subsistema s ON s.id = c.subsistema_id
+    JOIN perfil p ON p.id = pm.perfil_id
+    WHERE m.activo AND c.activo AND s.activo AND p.activo
+    ORDER BY s.nombre, c.nombre, m.nombre, pm.perfil_id
