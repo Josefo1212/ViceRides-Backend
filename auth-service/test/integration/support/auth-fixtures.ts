@@ -42,6 +42,15 @@ export const provisionFixtures = async (db: Database): Promise<AuthFixtures> => 
   const cleanup = async (emails: readonly string[]): Promise<void> => {
     const lista = emails.map((email) => email.toLowerCase());
     await db.query(
+      `DELETE FROM refresh_token
+       WHERE usuario_id IN (
+         SELECT u.id FROM usuario u
+         JOIN persona p ON p.id = u.persona_id
+         WHERE lower(p.email) = ANY($1::text[])
+       )`,
+      [lista],
+    );
+    await db.query(
       `DELETE FROM usuario_perfil
        WHERE usuario_id IN (
          SELECT u.id FROM usuario u
