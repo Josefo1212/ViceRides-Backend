@@ -16,6 +16,7 @@ describe('salud (integración)', () => {
     const config = loadConfig();
     db = new Database(config);
     app = buildApp({
+      config,
       db,
       logger: createLogger({ level: 'silent', serviceName: 'auth-service-test' }),
     });

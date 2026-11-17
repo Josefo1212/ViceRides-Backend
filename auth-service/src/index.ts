@@ -18,7 +18,7 @@ const bootstrap = (): void => {
 
   const logger = createLogger({ level: config.LOG_LEVEL, serviceName: config.SERVICE_NAME });
   const db = new Database(config);
-  const app = buildApp({ db, logger });
+  const app = buildApp({ config, db, logger });
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     logger.info({ signal }, 'apagando servicio');
