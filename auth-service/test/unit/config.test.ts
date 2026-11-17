@@ -35,4 +35,29 @@ describe('config/env', () => {
       expect((error as Error).message).not.toContain('supersecreto');
     }
   });
+
+  it('T-001: aplica los defaults de seguridad (argon2 y bloqueo)', () => {
+    const config = loadConfig(validEnv);
+    expect(config.ARGON2_MEMORY_KIB).toBe(19_456);
+    expect(config.ARGON2_TIME_COST).toBe(2);
+    expect(config.ARGON2_PARALLELISM).toBe(1);
+    expect(config.AUTH_MAX_INTENTOS).toBe(5);
+    expect(config.AUTH_BLOQUEO_MINUTOS).toBe(15);
+    expect(config.AUTH_PASSWORD_MIN_LENGTH).toBe(8);
+  });
+
+  it('T-001: coacciona los overrides numéricos', () => {
+    const config = loadConfig({ ...validEnv, ARGON2_TIME_COST: '3', AUTH_MAX_INTENTOS: '4' });
+    expect(config.ARGON2_TIME_COST).toBe(3);
+    expect(config.AUTH_MAX_INTENTOS).toBe(4);
+  });
+
+  it('T-001: rechaza un valor fuera de rango y nombra la variable', () => {
+    expect(() => loadConfig({ ...validEnv, ARGON2_TIME_COST: '0' })).toThrowError(
+      /ARGON2_TIME_COST/,
+    );
+    expect(() => loadConfig({ ...validEnv, AUTH_PASSWORD_MIN_LENGTH: '4' })).toThrowError(
+      /AUTH_PASSWORD_MIN_LENGTH/,
+    );
+  });
 });

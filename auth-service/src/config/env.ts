@@ -20,6 +20,16 @@ const envSchema = z.object({
   DB_POOL_MAX: z.coerce.number().int().positive().default(5),
   DB_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+
+  // argon2id (FR-006). Valores por defecto acordes a OWASP: 19 MiB, t=2, p=1.
+  ARGON2_MEMORY_KIB: z.coerce.number().int().min(8).default(19_456),
+  ARGON2_TIME_COST: z.coerce.number().int().min(1).default(2),
+  ARGON2_PARALLELISM: z.coerce.number().int().min(1).default(1),
+
+  // Política de autenticación (FR-010, FR-011, FR-002).
+  AUTH_MAX_INTENTOS: z.coerce.number().int().min(1).default(5),
+  AUTH_BLOQUEO_MINUTOS: z.coerce.number().int().min(1).default(15),
+  AUTH_PASSWORD_MIN_LENGTH: z.coerce.number().int().min(8).default(8),
 });
 
 /** Configuración tipada del servicio (inmutable una vez validada). */
