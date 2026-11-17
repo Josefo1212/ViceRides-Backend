@@ -110,3 +110,25 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   - Pruebas: unitarias `password`, `lockout`, `registro.dto`, `login.dto`, `loader` y ampliaciones de `config`/`problem`; integración `registro` (AC-001…AC-005) y `login` (AC-006…AC-011) con fixtures temporales (`test/integration/support/auth-fixtures.ts`) que se limpian al terminar. `fileParallelism: false` para evitar carreras sobre el perfil `Pasajero`.
 - **Verificación:** `pnpm run lint`, `pnpm run typecheck` y `pnpm run format` sin advertencias; **28/28** unitarias y **17/17** de integración (Neon) en verde; build + humo del `dist/`: `/healthz` 200, `/readyz` 200, `/register` inválido → 400 `problem+json`, `SIGTERM` → apagado ordenado; BD de desarrollo devuelta a su estado (0 filas de prueba).
 - **Estado:** spec 002 **implementada y verificada**. Siguiente: **003-jwt-refresh** (emisión de JWT, `/login`, `/refresh`, `/logout`, JWKS).
+
+## 2026-11-17 — Spec, plan y tasks de 003 (compuertas de Spec/Plan/Tasks)
+
+- **`auth-service/specs/003-jwt-refresh/{spec.md,plan.md,data-model.md,tasks.md}` creados y aprobados** por el responsable (compuertas de Spec, Plan y Tasks).
+- **Alcance:** `POST /login` (expone la verificación de credenciales de 002 y emite la sesión), `POST /refresh` (rotación con detección de reutilización), `POST /logout` (revoca familia + `jti`) y `GET /.well-known/jwks.json` (clave pública).
+- **Decisiones aprobadas:** **EdDSA (Ed25519)** con `jose`; claves en `.env` (el agente genera un par de **desarrollo**, gitignored); access token en el **cuerpo** (`data.accessToken`, `Bearer`) y refresh **opaco** solo en cookie `HttpOnly` (`vr_refresh`, `Path=/api/auth`, `Secure`, `SameSite=Lax`); TTLs **15 min / 7 días** configurables; `003` crea `RevokedTokensSet` y `logout` revoca el `jti`; un único `AUTH_REFRESH_INVALID` (401) para todo fallo de refresh; **sin migraciones** (tabla `refresh_token` del baseline); `debe_cambiar_clave` fuera de alcance.
+- **Estado:** compuertas cerradas; implementación iniciada con un commit por tarea.
+
+## 2026-11-17 — Implementación de 003 (JWT, JWKS, rotación de refresh y logout)
+
+- **`tasks.md` de 003 aprobado** por el responsable; un commit por tarea T-001…T-007 (T-008/T-009 son verificación, sin commit).
+- **Implementación (T-001…T-007):**
+  - `src/config/env.ts` + `.env.example`: `JWT_ALG` (EdDSA), `JWT_KID`, `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_PRIVATE_KEY`/`JWT_PUBLIC_KEY` (**obligatorias**, PEM con `\n` escapados y normalización en Zod), `ACCESS_TOKEN_TTL_MIN` (15), `REFRESH_TOKEN_TTL_DIAS` (7), `REFRESH_COOKIE_NAME` (`vr_refresh`), `REFRESH_COOKIE_PATH` (`/api/auth`), `COOKIE_SECURE` (true).
+  - `src/security/RevokedTokensSet.ts`: `Map` en RAM `jti → exp` con `add`/`has`/`prune`/`size` (poda al agregar).
+  - `src/services/JwtService.ts`: factory `createJwtService` (`signAccess`/`verifyAccess`/`jwks`) con **validación síncrona** del PEM (`node:crypto` `KeyObject` + `jose`), de modo que `buildApp` sigue síncrono y el servicio falla al arrancar (NFR-005); `jwks` memoizado sin material privado.
+  - `src/errors/ErrorNegocio.ts` + `src/lib/problem.ts`: `AUTH_REFRESH_INVALID` (401).
+  - `src/bo/Security/queries.yaml`: 6 sentencias nuevas (`InsertarRefreshToken`, `BuscarRefreshTokenBloqueando` con `FOR UPDATE`, `BuscarRefreshToken`, `RevocarRefreshToken`, `RevocarFamilia`, `ObtenerUsuarioSesion`).
+  - `src/bo/Security/Sesion.ts`: BO con `iniciar`/`rotar`/`cerrar`; refresh opaco (`randomBytes(32).base64url`) guardado solo como **SHA-256 hex**; rotación **transaccional** con bloqueo de fila; reutilización → revoca la familia (la revocación se confirma antes de lanzar, no se hace `ROLLBACK`); usuario inactivo/expirado/revocado → `AUTH_REFRESH_INVALID`; `JwtService` inyectado (patrón de `Usuario` + `PasswordService`).
+  - `src/routes/authRoutes.ts`: `POST /login`, `POST /refresh`, `POST /logout` (compone la revocación del `jti` best-effort; un BO no puede importar `security/`, Art. 5.2) y `GET /.well-known/jwks.json`; `src/app.ts` registra `@fastify/cookie`, construye `JwtService`/`RevokedTokensSet` (inyectable en pruebas) y pasa las opciones.
+  - Pruebas: unitarias `jwt`, `revoked-tokens` y ampliaciones de `config`/`problem`/`loader`; integración `sesion` (AC-001…AC-012) con limpieza en `afterAll` que ahora borra también `refresh_token` (FK a `usuario`) en `support/auth-fixtures.ts`.
+- **Verificación:** `pnpm run lint`, `pnpm run typecheck` y `pnpm run format` sin advertencias; **42/42** unitarias y **28/28** de integración (Neon) en verde; build + humo del `dist/` (`/healthz` 200, `/.well-known/jwks.json` 200 con `kty,crv,kid,alg,use,x` y sin `d`, `/login` inexistente → 401 `AUTH_INVALID_CREDENTIALS`); BD de desarrollo devuelta a su estado (0 filas de prueba).
+- **Estado:** spec 003 **implementada y verificada**. Siguiente: **004-security-engine** (motor de reflexión, middlewares `verifyJwt`/`authRbac`, `POST /execute`).
