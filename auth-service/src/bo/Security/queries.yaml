@@ -1,0 +1,10 @@
+# Catálogo de sentencias SQL parametrizadas del subsistema Security.
+#
+# Formato:
+#   NOMBRE_DE_QUERY:
+#     sql: "SELECT ... WHERE id = :id"
+#     params: [id]
+#
+# Vacío en 001. Los BO del subsistema Security (specs 002–004) agregan aquí sus
+# consultas. Nunca se concatena SQL: siempre parámetros por nombre.
+{}

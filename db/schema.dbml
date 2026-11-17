@@ -1,0 +1,369 @@
+// ==========================================================
+// ViceRides — BD operativa (Neon · PostgreSQL 16)
+// Schemas: auth | viajes
+// Los CHECK, índices únicos parciales y triggers viven en init.sql
+// ==========================================================
+
+// ----------------------------------------------------------
+// ENUMS (schema viajes)
+// ----------------------------------------------------------
+Enum viajes.tipo_vehiculo_enum {
+  CARRO
+  MOTO
+  CAMIONETA
+}
+
+Enum viajes.categoria_viaje_enum {
+  MOTO
+  ESTANDAR
+  EJECUTIVO
+}
+
+Enum viajes.estado_viaje_enum {
+  SOLICITADO
+  EN_CURSO
+  COMPLETADO
+  CANCELADO
+}
+
+Enum viajes.metodo_pago_enum {
+  PAGO_MOVIL
+  ZELLE
+  EFECTIVO
+  TARJETA
+  BINANCE_PAY
+}
+
+Enum viajes.estado_pago_enum {
+  PENDIENTE
+  APROBADO
+  RECHAZADO
+}
+
+Enum viajes.moneda_enum {
+  USD
+  VES
+  USDT
+}
+
+Enum viajes.cancelado_por_enum {
+  PASAJERO
+  CONDUCTOR
+  SISTEMA
+}
+
+// ==========================================================
+// SCHEMA auth — Catálogo geográfico
+// ==========================================================
+
+Table auth.entidad_federal {
+  id int [pk, increment]
+  nombre varchar(60) [not null, unique]
+}
+
+Table auth.ciudad {
+  id int [pk, increment]
+  entidad_federal_id int [not null, ref: > auth.entidad_federal.id]
+  nombre varchar(60) [not null]
+
+  indexes {
+    (entidad_federal_id, nombre) [unique]
+  }
+}
+
+// ==========================================================
+// SCHEMA auth — Identidad y sesiones (JWT rotation)
+// ==========================================================
+
+Table auth.persona {
+  id uuid [pk, default: `gen_random_uuid()`]
+  cedula varchar(20) [not null, unique]
+  nombres varchar(80) [not null]
+  apellidos varchar(80) [not null]
+  email varchar(120) [not null, unique, note: 'Llave natural de cruce con MongoDB (Delivery) y el DW. CHECK: minúsculas + formato válido']
+  telefono varchar(20) [not null]
+  fecha_nacimiento date
+  ciudad_id int [not null, ref: > auth.ciudad.id]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`, note: 'Trigger fn_set_updated_at']
+
+  indexes {
+    ciudad_id
+  }
+}
+
+Table auth.usuario {
+  id uuid [pk, default: `gen_random_uuid()`]
+  persona_id uuid [not null, unique, ref: - auth.persona.id, note: 'Una persona tiene como máximo un usuario']
+  username varchar(60) [not null, unique, note: 'CHECK: minúsculas']
+  password_hash varchar(255) [not null, note: 'argon2id; nunca texto plano']
+  activo boolean [not null, default: true]
+  debe_cambiar_clave boolean [not null, default: false]
+  intentos_fallidos smallint [not null, default: 0, note: 'CHECK >= 0']
+  bloqueado_hasta timestamptz
+  ultimo_acceso timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table auth.perfil {
+  id int [pk, increment]
+  nombre_perfil varchar(50) [not null, unique, note: 'Superusuario, Pasajero, Conductor, OperadorFlota']
+  descripcion varchar(200)
+  activo boolean [not null, default: true]
+}
+
+Table auth.usuario_perfil {
+  usuario_id uuid [not null, ref: > auth.usuario.id]
+  perfil_id int [not null, ref: > auth.perfil.id]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (usuario_id, perfil_id) [pk]
+    perfil_id
+  }
+}
+
+Table auth.refresh_token {
+  id uuid [pk, default: `gen_random_uuid()`]
+  usuario_id uuid [not null, ref: > auth.usuario.id]
+  familia_id uuid [not null, note: 'Agrupa la cadena de rotaciones de un mismo login']
+  token_hash char(64) [not null, unique, note: 'SHA-256 hex. CHECK ~ ^[0-9a-f]{64}$']
+  expira_en timestamptz [not null, note: 'CHECK expira_en > created_at']
+  revocado_en timestamptz [note: 'Null = activo']
+  reemplazado_por uuid [ref: > auth.refresh_token.id]
+  ip inet
+  user_agent varchar(255)
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    usuario_id
+    familia_id
+    expira_en
+    reemplazado_por
+  }
+}
+
+// ==========================================================
+// SCHEMA auth — RBAC (Subsistema_Clase_metodo_perfilId)
+// ==========================================================
+
+Table auth.subsistema {
+  id int [pk, increment]
+  nombre varchar(60) [not null, unique, note: 'CHECK ~ ^[a-zA-Z0-9]+$ : Security, Trips, Fleet, Billing']
+  descripcion varchar(200)
+  activo boolean [not null, default: true]
+}
+
+Table auth.menu {
+  id int [pk, increment]
+  subsistema_id int [not null, ref: > auth.subsistema.id]
+  nombre varchar(80) [not null, note: 'Agrupador visual en la PWA']
+  icono varchar(50)
+  orden smallint [not null, default: 0]
+  activo boolean [not null, default: true]
+
+  indexes {
+    (subsistema_id, nombre) [unique]
+  }
+}
+
+Table auth.opcion {
+  id int [pk, increment]
+  subsistema_id int [not null, ref: > auth.subsistema.id]
+  menu_id int [ref: > auth.menu.id, note: 'Opcional si es una pantalla directa']
+  nombre varchar(80) [not null]
+  ruta_frontend varchar(120) [not null, unique, note: 'Ej: /viajes/solicitar']
+  descripcion varchar(200)
+  orden smallint [not null, default: 0]
+  activo boolean [not null, default: true]
+
+  indexes {
+    (subsistema_id, nombre) [unique]
+    menu_id
+  }
+}
+
+Table auth.clase {
+  id int [pk, increment]
+  subsistema_id int [not null, ref: > auth.subsistema.id]
+  nombre varchar(80) [not null, note: 'CHECK ~ ^[a-zA-Z0-9]+$ : TripService, DriverService']
+  descripcion varchar(200)
+  activo boolean [not null, default: true]
+
+  indexes {
+    (subsistema_id, nombre) [unique]
+  }
+}
+
+Table auth.metodo {
+  id int [pk, increment]
+  clase_id int [not null, ref: > auth.clase.id]
+  nombre varchar(80) [not null, note: 'CHECK ~ ^[a-zA-Z0-9]+$ : requestTrip, completeTrip']
+  descripcion varchar(200)
+  activo boolean [not null, default: true]
+
+  indexes {
+    (clase_id, nombre) [unique]
+  }
+}
+
+Table auth.permiso_opcion {
+  perfil_id int [not null, ref: > auth.perfil.id]
+  opcion_id int [not null, ref: > auth.opcion.id]
+
+  indexes {
+    (perfil_id, opcion_id) [pk]
+    opcion_id
+  }
+}
+
+Table auth.permiso_metodo {
+  perfil_id int [not null, ref: > auth.perfil.id]
+  metodo_id int [not null, ref: > auth.metodo.id]
+
+  indexes {
+    (perfil_id, metodo_id) [pk]
+    metodo_id
+  }
+  Note: 'Llave en RAM de auth-service: Subsistema_Clase_metodo_perfilId'
+}
+
+// ==========================================================
+// SCHEMA viajes
+// ==========================================================
+
+Table viajes.zona {
+  id int [pk, increment]
+  ciudad_id int [not null, ref: > auth.ciudad.id, note: 'FK entre schemas']
+  nombre varchar(80) [not null, note: 'Sectores: Bella Vista, Sambil, La Lago, 5 de Julio']
+
+  indexes {
+    (ciudad_id, nombre) [unique]
+  }
+}
+
+Table viajes.conductor {
+  id uuid [pk, default: `gen_random_uuid()`]
+  persona_id uuid [not null, unique, ref: - auth.persona.id, note: 'FK entre schemas']
+  licencia varchar(30) [not null, unique]
+  calificacion_promedio numeric(3,2) [not null, default: 5.00, note: 'Caché derivada de viaje (trigger). CHECK 1..5']
+  disponible boolean [not null, default: true]
+  activo boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table viajes.vehiculo {
+  id uuid [pk, default: `gen_random_uuid()`]
+  conductor_id uuid [not null, unique, ref: - viajes.conductor.id]
+  marca varchar(40) [not null]
+  modelo varchar(50) [not null]
+  anio smallint [not null, note: 'CHECK BETWEEN 1980 AND 2100']
+  placa varchar(15) [not null, unique, note: 'CHECK placa = upper(placa)']
+  color varchar(30) [not null]
+  tipo_vehiculo viajes.tipo_vehiculo_enum [not null]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table viajes.viaje {
+  id uuid [pk, default: `gen_random_uuid()`]
+  pasajero_usuario_id uuid [not null, ref: > auth.usuario.id, note: 'FK entre schemas']
+  conductor_id uuid [ref: > viajes.conductor.id, note: 'NULL hasta asignar. Obligatorio en EN_CURSO y COMPLETADO']
+  origen_zona_id int [not null, ref: > viajes.zona.id]
+  destino_zona_id int [not null, ref: > viajes.zona.id, note: 'CHECK origen <> destino']
+  categoria_viaje viajes.categoria_viaje_enum [not null, default: 'ESTANDAR', note: 'Trigger valida compatibilidad con vehiculo.tipo_vehiculo']
+  moneda viajes.moneda_enum [not null, default: 'USD']
+  distancia_km numeric(6,2) [not null, note: 'CHECK > 0']
+  tarifa_base numeric(10,2) [not null]
+  multiplicador_demanda numeric(4,2) [not null, default: 1.00]
+  monto_total numeric(10,2) [not null, note: 'CHECK = round(tarifa_base * multiplicador_demanda, 2)']
+  estado viajes.estado_viaje_enum [not null, default: 'SOLICITADO']
+  cancelado_por viajes.cancelado_por_enum [note: 'Solo si estado = CANCELADO']
+  calificacion_viaje smallint [note: 'CHECK 1..5, solo si estado = COMPLETADO']
+  fecha_solicitud timestamptz [not null, default: `now()`]
+  fecha_asignacion timestamptz
+  fecha_inicio timestamptz
+  fecha_fin timestamptz
+  fecha_cancelacion timestamptz
+  updated_at timestamptz [not null, default: `now()`, note: 'Marca de agua para ETL incremental']
+
+  indexes {
+    fecha_solicitud
+    estado
+    (pasajero_usuario_id, fecha_solicitud)
+    (conductor_id, fecha_solicitud)
+    origen_zona_id
+    destino_zona_id
+    updated_at
+  }
+
+  Note: '''
+  Solo en SQL (init.sql):
+  - uq_viaje_conductor_en_curso: conductor_id WHERE estado = EN_CURSO
+  - uq_viaje_pasajero_activo: pasajero_usuario_id WHERE estado IN (SOLICITADO, EN_CURSO)
+  - CHECK de coherencia estado / fechas
+  '''
+}
+
+Table viajes.pago_viaje {
+  id uuid [pk, default: `gen_random_uuid()`]
+  viaje_id uuid [not null, ref: > viajes.viaje.id, note: 'Permite reintentos tras un pago RECHAZADO']
+  metodo_pago viajes.metodo_pago_enum [not null]
+  moneda viajes.moneda_enum [not null, default: 'USD']
+  tasa_cambio numeric(14,4) [note: 'VES por USD. Obligatoria si moneda = VES']
+  referencia varchar(60) [note: 'Obligatoria salvo EFECTIVO']
+  monto_pagado numeric(10,2) [not null, note: 'CHECK > 0']
+  estado_pago viajes.estado_pago_enum [not null, default: 'PENDIENTE']
+  fecha_pago timestamptz [not null, default: `now()`]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    viaje_id
+    fecha_pago
+    updated_at
+  }
+
+  Note: '''
+  Solo en SQL (init.sql):
+  - uq_pago_viaje_aprobado: viaje_id WHERE estado_pago = APROBADO
+  - uq_pago_referencia: (metodo_pago, referencia) WHERE referencia IS NOT NULL AND estado_pago <> RECHAZADO
+  '''
+}
+
+// ==========================================================
+// GRUPOS VISUALES
+// ==========================================================
+
+TableGroup Auth_Geografia [color: #F39C12] {
+  auth.entidad_federal
+  auth.ciudad
+}
+
+TableGroup Auth_Identidad [color: #3498DB] {
+  auth.persona
+  auth.usuario
+  auth.perfil
+  auth.usuario_perfil
+  auth.refresh_token
+}
+
+TableGroup Auth_RBAC [color: #9B59B6] {
+  auth.subsistema
+  auth.menu
+  auth.opcion
+  auth.clase
+  auth.metodo
+  auth.permiso_opcion
+  auth.permiso_metodo
+}
+
+TableGroup Viajes_Operacion [color: #2ECC71] {
+  viajes.zona
+  viajes.conductor
+  viajes.vehiculo
+  viajes.viaje
+  viajes.pago_viaje
+}

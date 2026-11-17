@@ -1,0 +1,93 @@
+# Bitácora del Proyecto — ViceRides Backend
+
+Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-Driven Development (SDD).
+
+---
+
+## 2026-11-16 — Definición de estructura final
+
+- **Archivos base en raíz:** `constitucion.md` (v1.1.0), `agent.md`, `bitacora.md`, `memory.md`, `db/init.sql` y `db/schema.dbml`.
+- **Decisiones confirmadas:**
+  - La orquestación y el gateway viven directamente en la raíz (`docker-compose.yml` y `gateway/`).
+  - **Migraciones por microservicio:** cada microservicio tiene su propia carpeta `db/migrations/`; `auth-service` modifica solo `auth`, `api-viajes` solo `viajes`, y `api-delivery` mantiene ahí sus artefactos de persistencia que correspondan.
+  - Cada microservicio mantiene su propia carpeta `specs/`; no hay specs de negocio compartidas en la raíz.
+  - **Independencia de proyectos:** cada microservicio tiene su carpeta autónoma con su propio `package.json`, `pnpm-lock.yaml`, `Dockerfile`, `specs/`, `src/` y `test/` (sin workspaces compartidos).
+  - **Gestor de paquetes:** **`pnpm`**.
+  - **Primer microservicio de negocio:** `auth-service`.
+- **Estructura creada:** carpetas base de `auth-service`, `api-viajes`, `api-delivery` y `etl-worker`, cada una con `db/migrations/` y `specs/`.
+- **`db/init.sql` reescrito por el responsable:** pasa a un solo schema `public`, sin roles, sin triggers ni funciones; `monto_total` vuelve a columna normal. Contradice `constitucion.md` Art. 1.3/2.1 (pendiente de decisión o enmienda).
+- **Spec redactada:** `auth-service/specs/001-auth-schema/spec.md` (cimientos: proyecto autónomo, configuración, pool, migraciones, health, logs, Docker, SIGTERM).
+- **Decisiones del responsable (cierran las preguntas abiertas de la spec):**
+  1. La BD se queda **como está**: base única en `public`, sin schemas ni roles (excepción a la constitución → ADR-0001).
+  2. Migraciones en **SQL plano numerado** `db/migrations/NNN_nombre.sql`; se descarta `node-pg-migrate`.
+  3. **Sin triggers ni funciones almacenadas**: `updated_at` y la lógica viven en los BO.
+  4. **Sin Testcontainers**: integración contra la BD de desarrollo en Neon.
+  5. Suite de pruebas mínima en 001 (config, salud, migraciones).
+  6. `monto_total` lo calcula el backend (`api-viajes`), no la BD.
+- **ADR creado:** `docs/adr/0001-baseline-sin-schemas-migraciones-sql-plano.md` (habilita las excepciones a los Art. 1.3, 2.1 y 6.2).
+- **Plan redactado:** `auth-service/specs/001-auth-schema/plan.md` + `data-model.md`. Compuerta de Plan abierta: **esperando aprobación humana antes de escribir `tasks.md`**.
+- **`agent.md` ajustado:** stack de migraciones (SQL plano) y pruebas (sin Testcontainers).
+
+## 2026-11-16 — Enmienda de constitución y cierre del plan (001)
+
+- **`constitucion.md` enmendado a v3.0.0** (aprobado por el responsable, Art. X):
+  - Art. 6.2: las pruebas de integración corren contra la **BD de desarrollo (Neon)**, sin contenedores.
+  - Referencias de schema normalizadas: `metodo.action` (sin prefijo `auth.`), tablas de cada servicio descritas por nombre, no por schema.
+  - `lib/` añadida al Art. 5.2 (utilidades transversales: logger y `problem+json`).
+  - Se añade la sección **Historial de enmiendas**.
+- **`docs/adr/0002-estructura-modular-por-subsistema.md`** creado: fija la estructura `bo/`, `config/`, `database/`, `dtos/`, `errors/`, `grpc/`, `lib/`, `middlewares/`, `routes/`, `security/`, `services/` y el sentido de las dependencias.
+- **Control de migraciones:** **archivo local** `db/migrations/.migraciones-aplicadas` (en `.gitignore`). **No** se crea tabla de control en la base de datos.
+- **Docker diferido:** no entra en 001; no se crean `Dockerfile`, `.dockerignore` ni `docker-compose.yml` todavía.
+- **`agent.md` corregido:** se eliminan todas las referencias a `schema auth`/`schema viajes` y a `auth.metodo`/`auth.permiso_metodo`; se agrega `src/lib/` a la estructura de §5.
+- **Spec y plan actualizados** en consecuencia (FR-005, FR-010 retirado → Docker a "Fuera de alcance", NFR-002, AC-005, §7, §8, §11, §12, §13; `data-model.md` §3).
+- **Compuerta de Plan abierta:** `plan.md` y `data-model.md` listos; **esperando aprobación humana antes de escribir `tasks.md`**.
+
+## 2026-11-16 — Plan ajustado (esqueleto completo) e implementación de 001
+
+- **`plan.md` §2 ampliado:** el árbol refleja el **esqueleto modular completo desde 001** (`bo/Security/{loader.ts,queries.yaml}`, `security/Security.ts`, `dtos/`, `middlewares/`, `grpc/`, `services/`, `routes/{authRoutes.ts,routes.ts}`), sin omitir carpetas clave.
+- **`plan.md` §4 ampliado:** se documentan los **puntos de extensión**: `authRoutes.ts` montado y vacío (002–003) y `POST /execute` reservado para conectarse a `security/Security.ts` + `middlewares/` (004), sin reestructurar `app.ts`.
+- **`tasks.md` redactado y ejecutado** (`auth-service/specs/001-auth-schema/tasks.md`). Compuerta de Plan aprobada por el responsable.
+- **Implementación de 001 (código real):**
+  - Proyecto: `package.json` (scripts), `tsconfig.json` (`strict`), `eslint.config.mjs`, `.prettierrc`, `.prettierignore`, `vitest.config.ts`, `.env.example`, `README.md`.
+  - `src/config/env.ts` (Zod + dotenv; `ConfigError` sin exponer valores), `src/errors/ErrorNegocio.ts`, `src/lib/{logger.ts,problem.ts}`, `src/database/Database.ts` (`query`/`transaction`/`ping`/`close`).
+  - Esqueleto: `src/bo/Security/{loader.ts,queries.yaml}`, `src/security/Security.ts` (`UserContext`), `src/routes/{routes.ts,authRoutes.ts}`, `src/app.ts`, `src/index.ts`, marcadores en `dtos/`, `middlewares/`, `grpc/`, `services/`.
+  - `scripts/db-migrate.mjs` con **control local** `.migraciones-aplicadas` y cadena directa; `db/migrations/README.md`.
+  - Pruebas: `test/unit/{config,loader,problem}.test.ts` y `test/integration/{health,migrate}.test.ts`.
+- **Nota de stack:** `typescript` se fijó en **6.0.3** (no 7.x) porque `typescript-eslint` aún no soporta TS 7.
+- **Verificación:** `pnpm run lint`, `pnpm run typecheck`, `pnpm run format` y `pnpm test` (9 pruebas) en verde; `pnpm run test:integration` (5 pruebas) en verde contra la **BD de desarrollo en Neon**; prueba de humo real: `/healthz` 200, `/readyz` 200, 404 → `application/problem+json`, `SIGTERM` → salida 0; `DATABASE_URL` ausente/inválida → salida 1 nombrando la variable (AC-002).
+- **Estado:** spec 001 implementada y verificada. Siguiente: **002-registro-login** (nueva spec, compuerta de Spec).
+
+## 2026-11-16 — Regla de estilo de código (funciones flecha y sintaxis moderna)
+
+- **Regla adoptada** (por indicación del responsable): toda función se declara como **flecha** (`const fn = (…) => …`), nunca con `function`; y se usa **sintaxis moderna, estándar y eficiente**, sin escribir código "por escribir".
+- **Ubicación:** `agent.md` §6 → nueva subsección **"Estilo de código (obligatorio)"**, y recordatorio en §10 ("Siempre").
+- **Excepción justificada:** los **métodos de clase** siguen siendo métodos. En particular, los métodos de los BO **deben** vivir en el prototipo (Art. 4.5: `hasOwnProperty.call(Clase.prototype, metodo)`); una propiedad flecha rompería el motor de reflexión.
+- **Retrofit de 001:** se convirtieron a flecha `loadConfig`, `problemFromError`, `createLogger`, `parseQueryCatalog`, `loadQueryCatalog`, `routes`, `authRoutes`, `buildApp`, `bootstrap` y `readApplied` (script). `problemFromError` se reescribió además de forma inmutable (spread condicional).
+- **Verificación:** `lint`, `typecheck`, `format`, 9 unitarias y 5 de integración (Neon) en verde. Sin ocurrencias de `function` en `src/` ni `scripts/`.
+- **Decisión del responsable:** la regla queda **solo en `agent.md`** (no se enmienda `constitucion.md`). Además, se **elimina** de `agent.md` §5 la línea `constitucion.md # copia fija` dentro de la estructura por servicio: rige **una sola copia** en la raíz.
+
+## 2026-11-16 — Spec 002 redactada (compuerta de Spec)
+
+- **`auth-service/specs/002-registro-login/spec.md` creada** (borrador, esperando aprobación).
+- **Alcance:** registro (`POST /register`, alta atómica persona + usuario + `usuario_perfil` con perfil `Pasajero`), verificación de credenciales con **argon2id** y **bloqueo temporal por intentos fallidos**. Mensajes de login sin enumeración (mismo `401` para usuario inexistente y contraseña incorrecta).
+- **Frontera con 003:** `002` **no emite tokens**; JWT/JWKS/refresh/logout son de `003`. `002` **no aporta migraciones** (las tablas ya están en `db/init.sql`) y **no expone `actions`** (rutas HTTP explícitas, Art. 4.2).
+- **Piezas nuevas:** `bo/Security/Usuario.ts`, `services/PasswordService.ts`, esquemas Zod en `dtos/` y consultas en `bo/Security/queries.yaml`.
+- **Decisiones propuestas:** perfil por defecto `Pasajero`; umbral 5 intentos / 15 min configurables; argon2id OWASP (19 MiB, t=2, p=1); códigos `VALIDATION_ERROR`/`AUTH_DUPLICATE`/`AUTH_INVALID_CREDENTIALS`/`AUTH_ACCOUNT_DISABLED`/`AUTH_ACCOUNT_LOCKED`; contrato de éxito `{ ok, data }`.
+- **Preguntas abiertas:** resueltas en la compuerta → **(A)** `/login` lo expone `003` (002 entrega solo `/register` + la lógica de login en el BO); registro de **8 campos** con contraseña de **mínimo 8**.
+- **Estado:** spec **aprobada**; plan y modelo de datos redactados.
+
+## 2026-11-16 — Plan de 002 redactado (compuerta de Plan)
+
+- **`auth-service/specs/002-registro-login/plan.md` y `data-model.md` creados** (borrador, esperando aprobación).
+- **Diseño:** `services/PasswordService.ts` (factory argon2id + `verifyDummy` en tiempo constante), `bo/Security/lockout.ts` (política pura), `bo/Security/Usuario.ts` (BO: `registrar` transaccional y `verificarCredenciales`), ampliación de `bo/Security/loader.ts` (params por nombre + validación de `$n`, Art. 2.5), DTOs Zod y `POST /register` en `authRoutes.ts`.
+- **Contrato HTTP en inglés `camelCase`** (`idCard`, `firstName`, `cityId`, …) y dominio/`userContext` en español (Art. 4.4/4.5); el BO traduce.
+- **Unicidad por restricciones de BD** (`23505` → `AUTH_DUPLICATE`; `23503` → `VALIDATION_ERROR`), sin pre-chequeo.
+- **Nuevas variables:** `ARGON2_MEMORY_KIB/TIME_COST/PARALLELISM`, `AUTH_MAX_INTENTOS`, `AUTH_BLOQUEO_MINUTOS`, `AUTH_PASSWORD_MIN_LENGTH`.
+- **Sin migraciones** (las tablas ya están en el baseline). Se corrige la suposición `/api/auth/v1` de `001` §6: rutas `/register` y `/login` sin versión (Art. 4.2).
+- **Estado:** compuerta de Plan abierta. No se escribe `tasks.md` ni código hasta la aprobación.
+
+## 2026-11-16 — Plan de 002 aprobado y tasks redactadas (compuerta de Tasks)
+
+- **Plan y modelo de datos de 002 aprobados** por el responsable. Convención confirmada: **contrato HTTP en inglés `camelCase`**, dominio/`userContext` en español.
+- **`auth-service/specs/002-registro-login/tasks.md` creado** (borrador, esperando aprobación): T-001…T-011 en 4 fases (config/utilidades de seguridad; datos y BO; ruta y cableado; verificación).
+- **Estado:** compuerta de Tasks abierta. No se escribe código de producción hasta la aprobación.
