@@ -23,6 +23,7 @@ const TITLES: Record<ErrorCode, string> = {
   AUTH_INVALID_CREDENTIALS: 'Unauthorized',
   AUTH_ACCOUNT_DISABLED: 'Forbidden',
   AUTH_ACCOUNT_LOCKED: 'Locked',
+  AUTH_REFRESH_INVALID: 'Unauthorized',
 };
 
 /** Traduce un `ErrorNegocio` a un cuerpo `problem+json` sin filtrar detalles internos. */

@@ -40,4 +40,15 @@ describe('lib/problem', () => {
     expect(error.code).toBe('AUTH_INVALID_CREDENTIALS');
     expect(error.message).toBe('Credenciales inválidas');
   });
+
+  it('T-004/AC-008/AC-009: mapea AUTH_REFRESH_INVALID a 401 Unauthorized', () => {
+    const error = ErrorNegocio.refreshInvalid();
+    expect(error.code).toBe('AUTH_REFRESH_INVALID');
+    expect(error.status).toBe(401);
+    expect(problemFromError(error)).toMatchObject({
+      status: 401,
+      title: 'Unauthorized',
+      code: 'AUTH_REFRESH_INVALID',
+    });
+  });
 });

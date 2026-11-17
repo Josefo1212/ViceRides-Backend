@@ -11,7 +11,8 @@ export type ErrorCode =
   | 'AUTH_DUPLICATE'
   | 'AUTH_INVALID_CREDENTIALS'
   | 'AUTH_ACCOUNT_DISABLED'
-  | 'AUTH_ACCOUNT_LOCKED';
+  | 'AUTH_ACCOUNT_LOCKED'
+  | 'AUTH_REFRESH_INVALID';
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
   BAD_REQUEST: 400,
@@ -26,6 +27,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   AUTH_INVALID_CREDENTIALS: 401,
   AUTH_ACCOUNT_DISABLED: 403,
   AUTH_ACCOUNT_LOCKED: 423,
+  AUTH_REFRESH_INVALID: 401,
 };
 
 /**
@@ -77,5 +79,10 @@ export class ErrorNegocio extends Error {
 
   static accountLocked(): ErrorNegocio {
     return new ErrorNegocio('AUTH_ACCOUNT_LOCKED', 'La cuenta está bloqueada temporalmente');
+  }
+
+  /** Refresh ausente, mal formado, expirado, revocado o reutilizado (FR-013). */
+  static refreshInvalid(): ErrorNegocio {
+    return new ErrorNegocio('AUTH_REFRESH_INVALID', 'Sesión inválida o expirada');
   }
 }
