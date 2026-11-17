@@ -41,7 +41,9 @@ describe('security/Security (motor)', () => {
     const security = createSecurity({ db: fakeDb({}), queries });
     security.refreshBo();
     const keys = [...security.boMap.keys()];
-    expect(keys).toEqual(expect.arrayContaining(['Security_Usuario', 'Security_Sesion']));
+    expect(keys).toEqual(
+      expect.arrayContaining(['Security_Usuario', 'Security_Sesion', 'Security_Perfil']),
+    );
     expect(keys).not.toContain('Security_loader');
     expect(keys).not.toContain('Security_lockout');
     expect(keys).not.toContain('Security_queries');
