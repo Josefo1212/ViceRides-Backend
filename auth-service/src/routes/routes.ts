@@ -1,17 +1,34 @@
 import type { FastifyInstance } from 'fastify';
+import type { z } from 'zod';
 import type { Database } from '../database/Database.js';
 import { ErrorNegocio } from '../errors/ErrorNegocio.js';
 import { problemFromError } from '../lib/problem.js';
+import { createAuthRbac } from '../middlewares/authRbac.js';
+import { createValidate } from '../middlewares/validate.js';
+import { createVerifyJwt } from '../middlewares/verifyJwt.js';
+import type { RevokedTokensSet } from '../security/RevokedTokensSet.js';
+import type { Security } from '../security/Security.js';
+import type { JwtService } from '../services/JwtService.js';
 
 export interface RoutesOptions {
-  db: Database;
+  readonly db: Database;
+  readonly security: Security;
+  readonly jwt: JwtService;
+  readonly revoked: RevokedTokensSet;
+  readonly schemaFor: (action: string) => z.ZodType | undefined;
+}
+
+/** Cuerpo de `POST /execute` (Art. 4.2). */
+interface ExecuteBody {
+  readonly params?: unknown;
 }
 
 /**
- * Rutas de infraestructura del servicio.
+ * Rutas de infraestructura y camino de ejecución del servicio.
  *
- * `/healthz` (vivo) y `/readyz` (dependencias listas). En 004 se agrega aquí
- * `POST /execute`, conectado a `security/Security.ts` y a los `middlewares/`.
+ * `/healthz` (vivo) y `/readyz` (dependencias listas) sin autenticación, más
+ * `POST /execute` con el pipeline `verifyJwt → authRbac → validate →
+ * executeMethod` (Art. 3.3, 4.2, 4.5).
  */
 export const routes = async (app: FastifyInstance, options: RoutesOptions): Promise<void> => {
   app.get('/healthz', async () => ({ status: 'ok' }));
@@ -30,5 +47,19 @@ export const routes = async (app: FastifyInstance, options: RoutesOptions): Prom
         );
     }
     return { status: 'ready' };
+  });
+
+  const verifyJwt = createVerifyJwt({ jwt: options.jwt, revoked: options.revoked });
+  const authRbac = createAuthRbac({ security: options.security });
+  const validate = createValidate({ schemaFor: options.schemaFor });
+
+  app.post('/execute', { preHandler: [verifyJwt, authRbac, validate] }, async (request) => {
+    const { actionDescriptor, userContext } = request;
+    if (actionDescriptor === undefined || userContext === undefined) {
+      throw ErrorNegocio.forbidden();
+    }
+    const params = (request.body as ExecuteBody | undefined)?.params;
+    const data = await options.security.executeMethod(actionDescriptor, params, userContext);
+    return { ok: true, data };
   });
 };

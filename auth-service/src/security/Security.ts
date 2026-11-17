@@ -208,6 +208,10 @@ export const createSecurity = (deps: SecurityDeps): Security => {
 };
 
 declare module 'fastify' {
+  interface FastifyInstance {
+    /** Motor de reflexión y cachés RBAC, decorado por `buildApp`. */
+    security: Security;
+  }
   interface FastifyRequest {
     /** Contexto del usuario, fijado por `verifyJwt` (Art. 4.5). */
     userContext?: UserContext;

@@ -5,12 +5,14 @@ import Fastify from 'fastify';
 import { loadQueryCatalog } from './bo/Security/loader.js';
 import type { Config } from './config/env.js';
 import type { Database } from './database/Database.js';
+import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
 import { authRoutes } from './routes/authRoutes.js';
 import { routes } from './routes/routes.js';
 import { createRevokedTokensSet, type RevokedTokensSet } from './security/RevokedTokensSet.js';
+import { createSecurity, type Security } from './security/Security.js';
 import { createJwtService } from './services/JwtService.js';
 import { createPasswordService } from './services/PasswordService.js';
 
@@ -20,6 +22,8 @@ export interface AppOptions {
   logger: Logger;
   /** Permite inyectar el conjunto de `jti` revocados en las pruebas. */
   revoked?: RevokedTokensSet;
+  /** Permite inyectar el motor (con sus cachés ya cargadas) en las pruebas. */
+  security?: Security;
 }
 
 // En desarrollo resuelve a `src/`; en el build, `scripts/copy-assets.mjs` copia
@@ -29,8 +33,14 @@ const QUERIES_PATH = fileURLToPath(new URL('./bo/Security/queries.yaml', import.
 export const buildApp = (options: AppOptions) => {
   const app = Fastify({
     loggerInstance: options.logger,
-    genReqId: () => randomUUID(),
+    genReqId: (request) => {
+      const incoming = request.headers['x-request-id'];
+      return typeof incoming === 'string' && incoming.length > 0 ? incoming : randomUUID();
+    },
   });
+
+  app.decorateRequest('userContext', undefined);
+  app.decorateRequest('actionDescriptor', undefined);
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ErrorNegocio) {
@@ -73,9 +83,17 @@ export const buildApp = (options: AppOptions) => {
     accessTtlSeconds: options.config.ACCESS_TOKEN_TTL_MIN * 60,
   });
   const revoked = options.revoked ?? createRevokedTokensSet();
+  const security = options.security ?? createSecurity({ db: options.db, queries });
+  app.decorate('security', security);
 
   void app.register(cookie);
-  void app.register(routes, { db: options.db });
+  void app.register(routes, {
+    db: options.db,
+    security,
+    jwt,
+    revoked,
+    schemaFor,
+  });
   void app.register(authRoutes, {
     db: options.db,
     password,

@@ -1,9 +1,10 @@
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig, type Config } from './config/env.js';
 import { Database } from './database/Database.js';
+import { schemaFor } from './dtos/actions.js';
 import { createLogger } from './lib/logger.js';
 
-const bootstrap = (): void => {
+const bootstrap = async (): Promise<void> => {
   let config: Config;
   try {
     config = loadConfig();
@@ -20,6 +21,22 @@ const bootstrap = (): void => {
   const db = new Database(config);
   const app = buildApp({ config, db, logger });
 
+  // Motor de reflexión y cachés RBAC antes de escuchar (FR-001, FR-003, FR-004).
+  try {
+    app.security.refreshBo();
+    await app.security.loadCaches();
+  } catch (error) {
+    logger.error({ err: error }, 'no se pudo cargar el motor de seguridad');
+    await app.close();
+    await db.close();
+    process.exit(1);
+  }
+  for (const action of app.security.actionMap.keys()) {
+    if (schemaFor(action) === undefined) {
+      logger.warn({ action }, 'action sin esquema Zod registrado: no se ejecutará');
+    }
+  }
+
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     logger.info({ signal }, 'apagando servicio');
     try {
@@ -35,15 +52,13 @@ const bootstrap = (): void => {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
-  app
-    .listen({ host: config.HOST, port: config.PORT })
-    .then((address) => {
-      logger.info({ address }, 'auth-service escuchando');
-    })
-    .catch((error: unknown) => {
-      logger.error({ err: error }, 'no se pudo iniciar el servidor');
-      process.exit(1);
-    });
+  try {
+    const address = await app.listen({ host: config.HOST, port: config.PORT });
+    logger.info({ address }, 'auth-service escuchando');
+  } catch (error) {
+    logger.error({ err: error }, 'no se pudo iniciar el servidor');
+    process.exit(1);
+  }
 };
 
-bootstrap();
+void bootstrap();
