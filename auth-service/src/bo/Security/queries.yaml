@@ -273,3 +273,29 @@ EliminarPermiso:
     DELETE FROM permiso_metodo
     WHERE perfil_id = $1 AND metodo_id = $2
     RETURNING perfil_id, metodo_id
+
+ObtenerPerfilAsignable:
+  description: 'Perfil por id para la auto-asignación (estado e identidad)'
+  params: [profileId]
+  sql: >-
+    SELECT id, nombre_perfil, activo
+    FROM perfil
+    WHERE id = $1
+    LIMIT 1
+
+AsignarPerfilPorId:
+  description: 'Asigna a un usuario el perfil indicado por id (idempotente)'
+  params: [usuarioId, perfilId]
+  sql: >-
+    INSERT INTO usuario_perfil (usuario_id, perfil_id)
+    VALUES ($1, $2)
+    ON CONFLICT (usuario_id, perfil_id) DO NOTHING
+    RETURNING perfil_id
+
+EliminarPerfilUsuario:
+  description: 'Quita a un usuario el perfil indicado'
+  params: [usuarioId, perfilId]
+  sql: >-
+    DELETE FROM usuario_perfil
+    WHERE usuario_id = $1 AND perfil_id = $2
+    RETURNING perfil_id
