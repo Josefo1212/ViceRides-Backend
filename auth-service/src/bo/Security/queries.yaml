@@ -121,3 +121,24 @@ ObtenerUsuarioSesion:
     JOIN persona p ON p.id = u.persona_id
     WHERE u.id = $1
     LIMIT 1
+
+ListarSubsistemas:
+  description: 'Subsistemas del catálogo (activos e inactivos)'
+  params: []
+  sql: >-
+    SELECT id, nombre, descripcion, activo
+    FROM subsistema
+    ORDER BY nombre
+
+ListarAcciones:
+  description: 'Acciones del catálogo con su ubicación (filtros opcionales)'
+  params: [subsistema, clase]
+  sql: >-
+    SELECT m.id, s.nombre AS subsistema, c.nombre AS clase, m.nombre AS metodo,
+           m.action, m.descripcion, m.activo
+    FROM metodo m
+    JOIN clase c ON c.id = m.clase_id
+    JOIN subsistema s ON s.id = c.subsistema_id
+    WHERE ($1::text IS NULL OR s.nombre = $1)
+      AND ($2::text IS NULL OR c.nombre = $2)
+    ORDER BY s.nombre, c.nombre, m.nombre

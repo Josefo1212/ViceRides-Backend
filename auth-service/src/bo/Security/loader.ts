@@ -59,3 +59,12 @@ export const bind = (definition: QueryDefinition, values: Record<string, unknown
     }
     return values[name];
   });
+
+/** Devuelve la definición de una consulta del catálogo o lanza si falta. */
+export const requireQuery = (catalog: QueryCatalog, name: string): QueryDefinition => {
+  const definition = catalog[name];
+  if (definition === undefined) {
+    throw new Error(`Consulta "${name}" ausente del catálogo de Security`);
+  }
+  return definition;
+};
