@@ -11,6 +11,7 @@ const validEnv = {
   DATABASE_URL: 'postgresql://user:pass@host/db?sslmode=require',
   JWT_PRIVATE_KEY: escapedPem(privateKey, 'pkcs8'),
   JWT_PUBLIC_KEY: escapedPem(publicKey, 'spki'),
+  CACHE_ADMIN_TOKEN: 'token-de-prueba-no-secreto',
 };
 
 describe('config/env', () => {
@@ -106,5 +107,33 @@ describe('config/env', () => {
   it('T-001: interpreta COOKIE_SECURE=false como booleano falso', () => {
     const config = loadConfig({ ...validEnv, COOKIE_SECURE: 'false' });
     expect(config.COOKIE_SECURE).toBe(false);
+  });
+
+  it('AC-012: exige CACHE_ADMIN_TOKEN y nombra la variable sin exponer el valor', () => {
+    const sinToken: NodeJS.ProcessEnv = { ...validEnv };
+    delete sinToken.CACHE_ADMIN_TOKEN;
+    expect(() => loadConfig(sinToken)).toThrowError(ConfigError);
+    try {
+      loadConfig(sinToken);
+    } catch (error) {
+      const message = (error as ConfigError).message;
+      expect(message).toContain('CACHE_ADMIN_TOKEN');
+      expect(message).not.toContain(validEnv.CACHE_ADMIN_TOKEN);
+    }
+  });
+
+  it('AC-012: aplica los defaults del cliente de cache-service', () => {
+    const config = loadConfig(validEnv);
+    expect(config.CACHE_GRPC_ADDRESS).toBe('127.0.0.1:50052');
+    expect(config.CACHE_GRPC_TIMEOUT_MS).toBe(2000);
+  });
+
+  it('AC-012: coacciona CACHE_GRPC_TIMEOUT_MS y rechaza un CACHE_GRPC_ADDRESS inválido', () => {
+    expect(loadConfig({ ...validEnv, CACHE_GRPC_TIMEOUT_MS: '500' }).CACHE_GRPC_TIMEOUT_MS).toBe(
+      500,
+    );
+    expect(() => loadConfig({ ...validEnv, CACHE_GRPC_ADDRESS: 'sin-puerto' })).toThrowError(
+      /CACHE_GRPC_ADDRESS/,
+    );
   });
 });

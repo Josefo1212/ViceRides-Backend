@@ -59,6 +59,15 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((value) => value === 'true'),
+
+  // --- 005: cliente de cache-service (gRPC interno, Art. 3.7) ---
+  CACHE_GRPC_ADDRESS: z
+    .string()
+    .regex(/^[^:\s]+:\d{1,5}$/, 'debe ser host:puerto')
+    .default('127.0.0.1:50052'),
+  // Credencial interna de las escrituras; OBLIGATORIA y nunca en el repositorio.
+  CACHE_ADMIN_TOKEN: z.string().trim().min(1),
+  CACHE_GRPC_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
 });
 
 /** Configuración tipada del servicio (inmutable una vez validada). */
