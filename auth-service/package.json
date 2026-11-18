@@ -19,7 +19,8 @@
     "format:fix": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "proto:sync": "sh scripts/sync-proto.sh",
-    "db:migrate": "node scripts/db-migrate.mjs"
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "rbac:bootstrap": "node scripts/rbac-bootstrap.mjs"
   },
   "keywords": [],
   "author": "",
