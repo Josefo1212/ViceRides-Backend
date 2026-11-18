@@ -172,3 +172,18 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Decisiones aprobadas (3 preguntas cerradas):** (1) si la **primera carga** falla, el proceso **falla rápido** (exit ≠ 0, no arranca `not ready`); (2) el `CacheStore` de `030` incluye los **cuatro mapas** (las revocaciones sin superficie externa hasta `031`); (3) **Docker diferido** en `030`.
 - **Estado transitorio:** `auth-service` (004) todavía conserva sus mapas en RAM y su `RevokedTokensSet`; el refactor para consumir `cache-service` por gRPC (Art. 1.4, incluido `logout` → `RevokeToken`) es una **spec posterior de `auth-service`** y queda fuera de `030`.
 - **Estado:** compuerta de Spec cerrada. Siguiente: **plan de `030-cache-carga`** (compuerta de Plan).
+
+## 2026-11-18 — `cache-service` 030 implementada (Plan, Tareas y cierre)
+
+- **Plan y tareas aprobados** (`cache-service/specs/030-cache-carga/{plan.md,data-model.md,tasks.md}`): 11 tareas, una por commit (`feat(cache): … [T-00N]`), escribiendo primero la prueba por `AC-xxx`.
+- **Entregado (`030-cache-carga`):**
+  - Proyecto pnpm autónomo (T-001): `package.json` (sin `db:migrate`), `tsconfig` strict, ESLint/Prettier, `vitest.config.ts` (`fileParallelism: false`), `.gitignore`, `.env.example`, `README.md` y `scripts/copy-assets.mjs`.
+  - `src/config/env.ts` (T-002): `dotenv` + Zod + `ConfigError` (`PORT=3004`, `GRPC_PORT=50052`, `CACHE_REFRESH_SECONDS=300`, `CACHE_ADMIN_TOKEN` opcional); `src/lib/{logger,problem}.ts`.
+  - `src/database/Database.ts` (T-003): pool `pg` de **solo lectura** (`query`/`ping`/`close`), **sin** `transaction`.
+  - `src/cache/{queries.yaml,loader.ts}` (T-004): `CargarActionMap`/`CargarPermissionMethodMap` (solo `SELECT`) + contrato del catálogo duplicado (Art. 1.5) + `buildSnapshot`; `src/services/PermissionKeyService.ts`.
+  - `src/cache/CacheStore.ts` (T-005): `CacheSnapshot` inmutable con **cambio atómico por referencia**; `RevokedTokensSet` (`jti → exp` con poda), `RevokedUsersMap` (`userId → since`, conserva el mayor) y `startedAt`/`loadedAt`.
+  - `src/routes/health.ts` + `src/app.ts` (T-006): `GET /healthz` (sin BD) y `GET /readyz` (200 tras la primera carga; 503 `CACHE_NOT_READY`); `genReqId` adopta `x-request-id`; handlers `problem+json` 500/404.
+  - `src/services/CacheRefresher.ts` (T-007): recarga periódica; ante fallo **conserva** los mapas previos.
+  - `src/index.ts` (T-008): primera carga **antes** de `listen` con **fallo rápido** (exit ≠ 0), refresco y apagado ordenado por `SIGTERM`/`SIGINT`.
+- **Verificación (T-009…T-011):** `lint`, `typecheck` y `format` sin advertencias; **26/26** unitarias y **6/6** de integración (Neon, ADR-0001) en verde; build + humo del `dist/` (`/healthz` 200, `/readyz` 200, `SIGTERM` → exit 0, logs JSON). `cache-service` **solo** ejecuta `SELECT`; sin `db/` ni migraciones. Docker **diferido** por decisión del responsable.
+- **Estado:** spec 030 **implementada y verificada**. Siguiente: **031-cache-grpc** (servidor gRPC `:50052`, `ResolveAndAuthorizeAction`/`RevokeToken`/`RevokeUserTokens`/`ReloadPermissions`, credencial interna y `proto/cache.proto`).
