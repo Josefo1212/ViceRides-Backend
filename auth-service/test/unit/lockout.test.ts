@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import {
-  estaBloqueado,
-  siguienteFallo,
-  type LockoutPolicy,
-} from '../../src/bo/Security/lockout.js';
+import { estaBloqueado, siguienteFallo, type LockoutPolicy } from '../../src/bo/Session/lockout.js';
 
 const policy: LockoutPolicy = { maxIntentos: 3, minutosBloqueo: 15 };
 const ahora = new Date('2026-01-01T00:00:00.000Z');
 
-describe('bo/Security/lockout', () => {
+describe('bo/Session/lockout', () => {
   it('AC-008: incrementa el contador mientras no se alcanza el umbral', () => {
     expect(siguienteFallo({ intentosFallidos: 0, bloqueadoHasta: null }, policy, ahora)).toEqual({
       intentosFallidos: 1,

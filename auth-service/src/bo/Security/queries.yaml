@@ -1,5 +1,9 @@
 # Catálogo de sentencias SQL parametrizadas del subsistema Security.
 #
+# Agrupa el RBAC administrativo: perfiles, permisos `perfil × action`,
+# auto-asignación y asignación de perfiles a usuarios. La autenticación y las
+# sesiones viven en el subsistema Session.
+#
 # Formato:
 #   NOMBRE_DE_QUERY:
 #     description: "para qué sirve"        # opcional
@@ -9,32 +13,8 @@
 # Nunca se concatena SQL: siempre parámetros por nombre (Art. 2.5). El loader
 # valida al arrancar que el `$n` más alto coincide con `params.length`.
 
-InsertarPersona:
-  description: 'Alta de persona (registro)'
-  params: [cedula, nombres, apellidos, email, telefono, fechaNacimiento, ciudadId]
-  sql: >-
-    INSERT INTO persona (cedula, nombres, apellidos, email, telefono, fecha_nacimiento, ciudad_id)
-    VALUES ($1, $2, $3, $4, $5, $6, $7)
-    RETURNING id
-
-InsertarUsuario:
-  description: 'Alta de usuario con el hash de la contraseña'
-  params: [personaId, username, passwordHash]
-  sql: >-
-    INSERT INTO usuario (persona_id, username, password_hash)
-    VALUES ($1, $2, $3)
-    RETURNING id
-
-AsignarPerfilPorNombre:
-  description: 'Asigna a un usuario el perfil indicado por nombre'
-  params: [usuarioId, nombrePerfil]
-  sql: >-
-    INSERT INTO usuario_perfil (usuario_id, perfil_id)
-    SELECT $1, id FROM perfil WHERE nombre_perfil = $2
-    RETURNING perfil_id
-
 ObtenerPerfiles:
-  description: 'Perfiles de un usuario'
+  description: 'Perfiles de un usuario (miPerfil y auto-asignación)'
   params: [usuarioId]
   sql: >-
     SELECT p.id, p.nombre_perfil
@@ -43,77 +23,8 @@ ObtenerPerfiles:
     WHERE up.usuario_id = $1
     ORDER BY p.id
 
-BuscarCredenciales:
-  description: 'Credenciales y estado de bloqueo por username o email'
-  params: [identifier]
-  sql: >-
-    SELECT u.id, u.username, u.password_hash, u.activo, u.intentos_fallidos,
-           u.bloqueado_hasta, p.email
-    FROM usuario u
-    JOIN persona p ON p.id = u.persona_id
-    WHERE u.username = $1 OR p.email = $1
-    LIMIT 1
-
-RegistrarIntentoFallido:
-  description: 'Incrementa los intentos y fija el bloqueo temporal si aplica'
-  params: [usuarioId, intentosFallidos, bloqueadoHasta]
-  sql: >-
-    UPDATE usuario
-    SET intentos_fallidos = $2, bloqueado_hasta = $3, updated_at = now()
-    WHERE id = $1
-
-ReiniciarIntentos:
-  description: 'Acierto: reinicia intentos, limpia bloqueo y marca ultimo_acceso'
-  params: [usuarioId]
-  sql: >-
-    UPDATE usuario
-    SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = now(), updated_at = now()
-    WHERE id = $1
-
-InsertarRefreshToken:
-  description: 'Alta de un refresh token (login y rotación)'
-  params: [usuarioId, familiaId, tokenHash, expiraEn, ip, userAgent]
-  sql: >-
-    INSERT INTO refresh_token (usuario_id, familia_id, token_hash, expira_en, ip, user_agent)
-    VALUES ($1, $2, $3, $4, $5, $6)
-    RETURNING id, expira_en
-
-BuscarRefreshTokenBloqueando:
-  description: 'Refresh por hash con bloqueo de fila (rotación)'
-  params: [tokenHash]
-  sql: >-
-    SELECT id, usuario_id, familia_id, expira_en, revocado_en
-    FROM refresh_token
-    WHERE token_hash = $1
-    FOR UPDATE
-
-BuscarRefreshToken:
-  description: 'Refresh por hash (lectura, logout)'
-  params: [tokenHash]
-  sql: >-
-    SELECT id, usuario_id, familia_id, expira_en, revocado_en
-    FROM refresh_token
-    WHERE token_hash = $1
-    LIMIT 1
-
-RevocarRefreshToken:
-  description: 'Marca la fila rotada con revocado_en y reemplazado_por'
-  params: [id, reemplazadoPor]
-  sql: >-
-    UPDATE refresh_token
-    SET revocado_en = now(), reemplazado_por = $2
-    WHERE id = $1
-
-RevocarFamilia:
-  description: 'Revoca todas las filas activas de una familia'
-  params: [familiaId]
-  sql: >-
-    UPDATE refresh_token
-    SET revocado_en = now()
-    WHERE familia_id = $1 AND revocado_en IS NULL
-
 ObtenerUsuarioSesion:
-  description: 'Datos del usuario (activo, email, username) para la sesión'
+  description: 'Datos del usuario (activo, email, username) para `miPerfil`'
   params: [usuarioId]
   sql: >-
     SELECT u.id, u.username, u.activo, p.email

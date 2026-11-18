@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { QueryCatalog } from '../bo/Security/loader.js';
-import type { LockoutPolicy } from '../bo/Security/lockout.js';
-import { Sesion, type RequestMeta, type SesionEmitida } from '../bo/Security/Sesion.js';
-import { Usuario } from '../bo/Security/Usuario.js';
+import type { QueryCatalog } from '../bo/Session/loader.js';
+import type { LockoutPolicy } from '../bo/Session/lockout.js';
+import { Sesion, type RequestMeta, type SesionEmitida } from '../bo/Session/Sesion.js';
+import { Usuario } from '../bo/Session/Usuario.js';
 import type { Database } from '../database/Database.js';
 import { loginSchema } from '../dtos/login.dto.js';
 import { createRegisterSchema } from '../dtos/registro.dto.js';

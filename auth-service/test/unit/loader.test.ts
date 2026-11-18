@@ -1,8 +1,16 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { bind, loadQueryCatalog, parseQueryCatalog } from '../../src/bo/Security/loader.js';
+import { loadQueryCatalog as loadSecurityCatalog } from '../../src/bo/Security/loader.js';
+import { bind, loadQueryCatalog, parseQueryCatalog } from '../../src/bo/Session/loader.js';
 
-describe('bo/Security/loader', () => {
+const SESSION_QUERIES = fileURLToPath(
+  new URL('../../src/bo/Session/queries.yaml', import.meta.url),
+);
+const SECURITY_QUERIES = fileURLToPath(
+  new URL('../../src/bo/Security/queries.yaml', import.meta.url),
+);
+
+describe('bo/Session/loader', () => {
   it('acepta un catálogo vacío', () => {
     expect(parseQueryCatalog('')).toEqual({});
   });
@@ -39,9 +47,8 @@ describe('bo/Security/loader', () => {
     expect(() => bind(definition!, { a: 1 })).toThrowError(/b/);
   });
 
-  it('T-004/Art. 6.5: el queries.yaml real del subsistema es válido', () => {
-    const path = fileURLToPath(new URL('../../src/bo/Security/queries.yaml', import.meta.url));
-    const catalog = loadQueryCatalog(path);
+  it('T-004/Art. 6.5: el queries.yaml de Session es válido y trae la autenticación', () => {
+    const catalog = loadQueryCatalog(SESSION_QUERIES);
     expect(Object.keys(catalog)).toEqual(
       expect.arrayContaining([
         'InsertarPersona',
@@ -62,5 +69,17 @@ describe('bo/Security/loader', () => {
     // 005/T-008: el catálogo de RBAC local ya no existe (vive en cache-service).
     expect(Object.keys(catalog)).not.toContain('CargarActionMap');
     expect(Object.keys(catalog)).not.toContain('CargarPermissionMethodMap');
+  });
+});
+
+describe('bo/Security/loader', () => {
+  it('T-004/Art. 6.5: el queries.yaml de Security es válido y ya no trae sesión', () => {
+    const catalog = loadSecurityCatalog(SECURITY_QUERIES);
+    expect(Object.keys(catalog)).toEqual(
+      expect.arrayContaining(['ListarSubsistemas', 'ListarPerfilesAdmin', 'InsertarPerfil']),
+    );
+    // La autenticación y las sesiones viven en el subsistema Session.
+    expect(Object.keys(catalog)).not.toContain('BuscarCredenciales');
+    expect(Object.keys(catalog)).not.toContain('InsertarRefreshToken');
   });
 });

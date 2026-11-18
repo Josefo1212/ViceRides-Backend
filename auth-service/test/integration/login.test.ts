@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadQueryCatalog } from '../../src/bo/Security/loader.js';
-import { Usuario } from '../../src/bo/Security/Usuario.js';
+import { loadQueryCatalog } from '../../src/bo/Session/loader.js';
+import { Usuario } from '../../src/bo/Session/Usuario.js';
 import { loadConfig } from '../../src/config/env.js';
 import { Database } from '../../src/database/Database.js';
 import type { ErrorNegocio } from '../../src/errors/ErrorNegocio.js';
 import { createPasswordService, type PasswordService } from '../../src/services/PasswordService.js';
 import { provisionFixtures, type AuthFixtures } from './support/auth-fixtures.js';
 
-const QUERIES_PATH = fileURLToPath(new URL('../../src/bo/Security/queries.yaml', import.meta.url));
+const QUERIES_PATH = fileURLToPath(new URL('../../src/bo/Session/queries.yaml', import.meta.url));
 
 interface EstadoUsuario {
   intentos_fallidos: number;

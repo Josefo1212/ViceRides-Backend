@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
 import Fastify from 'fastify';
-import { loadQueryCatalog } from './bo/Security/loader.js';
+import { loadQueryCatalog } from './bo/Session/loader.js';
 import type { Config } from './config/env.js';
 import type { Database } from './database/Database.js';
 import { schemaFor } from './dtos/actions.js';
@@ -28,8 +28,10 @@ export interface AppOptions {
 }
 
 // En desarrollo resuelve a `src/`; en el build, `scripts/copy-assets.mjs` copia
-// el catálogo a `dist/` con la misma ruta relativa.
-const QUERIES_PATH = fileURLToPath(new URL('./bo/Security/queries.yaml', import.meta.url));
+// el catálogo a `dist/` con la misma ruta relativa. Solo el subsistema Session
+// se carga aquí: los BO de Security (motor de reflexión) cargan el suyo al
+// importarse.
+const SESSION_QUERIES_PATH = fileURLToPath(new URL('./bo/Session/queries.yaml', import.meta.url));
 
 export const buildApp = (options: AppOptions) => {
   const app = Fastify({
@@ -73,7 +75,7 @@ export const buildApp = (options: AppOptions) => {
     timeCost: options.config.ARGON2_TIME_COST,
     parallelism: options.config.ARGON2_PARALLELISM,
   });
-  const queries = loadQueryCatalog(QUERIES_PATH);
+  const queries = loadQueryCatalog(SESSION_QUERIES_PATH);
   const jwt = createJwtService({
     alg: options.config.JWT_ALG,
     kid: options.config.JWT_KID,

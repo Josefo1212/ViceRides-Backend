@@ -58,7 +58,7 @@ interface PerfilIdRow extends QueryResultRow {
 const requireQuery = (catalog: QueryCatalog, name: string): QueryDefinition => {
   const definition = catalog[name];
   if (definition === undefined) {
-    throw new Error(`Consulta "${name}" ausente del catálogo de Security`);
+    throw new Error(`Consulta "${name}" ausente del catálogo de Session`);
   }
   return definition;
 };
@@ -82,7 +82,7 @@ const mapDbError = (error: unknown): unknown => {
 };
 
 /**
- * BO del subsistema Security: alta de usuarios y verificación de credenciales.
+ * BO del subsistema Session: alta de usuarios y verificación de credenciales.
  * Traduce el contrato HTTP (inglés) a las columnas de la BD (español, Art. 4.4)
  * y mantiene `updated_at` por aplicación, sin triggers (FR-013).
  */

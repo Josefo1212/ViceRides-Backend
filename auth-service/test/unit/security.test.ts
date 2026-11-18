@@ -28,10 +28,19 @@ describe('security/Security (motor)', () => {
     security.refreshBo();
     const keys = [...security.boMap.keys()];
     expect(keys).toEqual(
-      expect.arrayContaining(['Security_Usuario', 'Security_Sesion', 'Security_Perfil']),
+      expect.arrayContaining([
+        'Session_Usuario',
+        'Session_Sesion',
+        'Security_Perfil',
+        'Security_Asignacion',
+        'Security_Catalogo',
+      ]),
     );
+    expect(keys).not.toContain('Session_loader');
+    expect(keys).not.toContain('Session_lockout');
+    expect(keys).not.toContain('Session_queries');
     expect(keys).not.toContain('Security_loader');
-    expect(keys).not.toContain('Security_lockout');
+    expect(keys).not.toContain('Security_rbac-policy');
     expect(keys).not.toContain('Security_queries');
     for (const key of keys) expect(key).toMatch(/^[A-Za-z0-9]+_[A-Z][A-Za-z0-9]*$/);
   });

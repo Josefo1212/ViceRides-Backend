@@ -75,7 +75,7 @@ const truncar = (value: string | undefined, max: number): string | null =>
 const requireQuery = (catalog: QueryCatalog, name: string): QueryDefinition => {
   const definition = catalog[name];
   if (definition === undefined) {
-    throw new Error(`Consulta "${name}" ausente del catálogo de Security`);
+    throw new Error(`Consulta "${name}" ausente del catálogo de Session`);
   }
   return definition;
 };
@@ -89,7 +89,7 @@ const firstRow = <T extends QueryResultRow>(result: QueryResult<T>): T => {
 };
 
 /**
- * BO del subsistema Security: ciclo de vida del refresh token. `iniciar` (login),
+ * BO del subsistema Session: ciclo de vida del refresh token. `iniciar` (login),
  * `rotar` (refresh con detección de reutilización) y `cerrar` (logout). El token
  * opaco se guarda solo como hash SHA-256; la rotación es transaccional con
  * bloqueo de fila (FR-005…FR-009). Nunca registra tokens ni hashes (FR-015).
