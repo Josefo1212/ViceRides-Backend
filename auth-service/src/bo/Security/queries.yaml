@@ -299,3 +299,58 @@ EliminarPerfilUsuario:
     DELETE FROM usuario_perfil
     WHERE usuario_id = $1 AND perfil_id = $2
     RETURNING perfil_id
+
+ExisteUsuario:
+  description: 'Usuario por id (identidad y estado)'
+  params: [userId]
+  sql: >-
+    SELECT id, username, activo
+    FROM usuario
+    WHERE id = $1
+    LIMIT 1
+
+ObtenerPerfilesUsuario:
+  description: 'Perfiles de un usuario, incluidos los inactivos'
+  params: [userId]
+  sql: >-
+    SELECT p.id AS perfil_id, p.nombre_perfil, p.activo
+    FROM perfil p
+    JOIN usuario_perfil up ON up.perfil_id = p.id
+    WHERE up.usuario_id = $1
+    ORDER BY p.id
+
+ObtenerPerfilesActivosPorIds:
+  description: 'Perfiles activos cuyos ids están en el arreglo indicado'
+  params: [profileIds]
+  sql: >-
+    SELECT id, nombre_perfil, activo
+    FROM perfil
+    WHERE id = ANY($1::int[]) AND activo
+    ORDER BY id
+
+EliminarPerfilesUsuario:
+  description: 'Quita todos los perfiles de un usuario'
+  params: [userId]
+  sql: >-
+    DELETE FROM usuario_perfil
+    WHERE usuario_id = $1
+    RETURNING perfil_id
+
+InsertarPerfilesUsuario:
+  description: 'Asigna a un usuario el conjunto de perfiles indicado'
+  params: [userId, profileIds]
+  sql: >-
+    INSERT INTO usuario_perfil (usuario_id, perfil_id)
+    SELECT $1, p.id
+    FROM unnest($2::int[]) AS p(id)
+    ON CONFLICT (usuario_id, perfil_id) DO NOTHING
+
+ContarOtrosSuperusuariosActivos:
+  description: 'Superusuarios activos distintos del usuario indicado'
+  params: [userId]
+  sql: >-
+    SELECT count(*)::int AS total
+    FROM usuario_perfil up
+    JOIN perfil p ON p.id = up.perfil_id AND p.nombre_perfil = 'Superusuario'
+    JOIN usuario u ON u.id = up.usuario_id AND u.activo
+    WHERE up.usuario_id <> $1
