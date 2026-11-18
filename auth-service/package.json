@@ -17,6 +17,7 @@
     "format": "prettier --check .",
     "format:fix": "prettier --write .",
     "typecheck": "tsc --noEmit",
+    "proto:sync": "sh scripts/sync-proto.sh",
     "db:migrate": "node scripts/db-migrate.mjs"
   },
   "keywords": [],
