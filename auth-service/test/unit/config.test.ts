@@ -136,4 +136,14 @@ describe('config/env', () => {
       /CACHE_GRPC_ADDRESS/,
     );
   });
+
+  it('AC-009: aplica el default de GRPC_PORT y coacciona el override', () => {
+    expect(loadConfig(validEnv).GRPC_PORT).toBe(50_051);
+    expect(loadConfig({ ...validEnv, GRPC_PORT: '50099' }).GRPC_PORT).toBe(50_099);
+  });
+
+  it('AC-009: rechaza un GRPC_PORT inválido y nombra la variable', () => {
+    expect(() => loadConfig({ ...validEnv, GRPC_PORT: '0' })).toThrowError(/GRPC_PORT/);
+    expect(() => loadConfig({ ...validEnv, GRPC_PORT: 'no-numero' })).toThrowError(/GRPC_PORT/);
+  });
 });
