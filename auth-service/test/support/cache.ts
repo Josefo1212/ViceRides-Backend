@@ -33,6 +33,8 @@ export interface CacheDoubleOptions {
 export interface CacheDouble {
   readonly address: string;
   readonly adminToken: string;
+  /** Credencial vista en cada lectura (`undefined` si no se envió). */
+  readonly readTokens: readonly (string | undefined)[];
   isRevoked(jti: string): boolean;
   stop(): Promise<void>;
 }
@@ -67,6 +69,7 @@ export const startCacheDouble = async (options: CacheDoubleOptions = {}): Promis
 
   const revokedJtis = new Map<string, number>();
   const revokedUsers = new Map<string, number>();
+  const readTokens: (string | undefined)[] = [];
 
   const isWriteAuthorized = (metadata: grpc.Metadata): boolean =>
     metadata.get(CREDENTIAL_HEADER)[0] === adminToken;
@@ -79,6 +82,8 @@ export const startCacheDouble = async (options: CacheDoubleOptions = {}): Promis
     ResolveAndAuthorizeActionResponse
   > = (call, callback) => {
     const request = call.request;
+    const credential = call.metadata.get(CREDENTIAL_HEADER)[0];
+    readTokens.push(typeof credential === 'string' ? credential : undefined);
     const action = typeof request.action === 'string' ? request.action : '';
     if (action.trim().length === 0) {
       callback({ code: grpc.status.INVALID_ARGUMENT, details: 'invalid argument' });
@@ -177,6 +182,7 @@ export const startCacheDouble = async (options: CacheDoubleOptions = {}): Promis
   return {
     address: `127.0.0.1:${port}`,
     adminToken,
+    readTokens,
     isRevoked: (jti) => revokedJtis.has(jti),
     stop: () =>
       new Promise<void>((resolveStop, reject) => {
