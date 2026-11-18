@@ -1,11 +1,19 @@
 import { fileURLToPath } from 'node:url';
-import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
+import type { QueryResult, QueryResultRow } from 'pg';
 import type { Database } from '../../database/Database.js';
 import { ErrorNegocio } from '../../errors/ErrorNegocio.js';
 import type { UserContext } from '../../lib/context.js';
 import { notifyInvalidation } from '../../lib/invalidation.js';
 import { bind, loadQueryCatalog, type QueryCatalog, type QueryDefinition } from './loader.js';
-import { PERMISOS_BASE, esPerfilProtegido } from './rbac-policy.js';
+import { PERMISOS_BASE, esMetodoCritico, esPerfilProtegido } from './rbac-policy.js';
+
+/** Mínimo común de `Database` y `PoolClient` para consultar (lectura/escritura). */
+interface Consultador {
+  query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: unknown[],
+  ): Promise<QueryResult<T>>;
+}
 
 /**
  * Catálogo del subsistema, cargado una sola vez al importar el módulo (los BO
@@ -53,6 +61,13 @@ export interface PerfilAdmin {
   readonly description: string | null;
   readonly active: boolean;
   readonly protected: boolean;
+}
+
+/** Perfil mínimo (`profile` en `LIST_PERMISSIONS`/`GRANT_PERMISSION`). */
+export interface PerfilBasico {
+  readonly id: number;
+  readonly name: string;
+  readonly description: string | null;
 }
 
 /** Perfil administrado con su uso (`LIST_PROFILES`). */
@@ -103,6 +118,53 @@ export interface CambiarEstadoPerfilData {
   readonly changed: boolean;
 }
 
+/** Una acción del catálogo con lo asignado y su criticidad. */
+export interface PermisoAccion {
+  readonly id: number;
+  readonly subsystem: string;
+  readonly className: string;
+  readonly method: string;
+  readonly action: string;
+  readonly description: string | null;
+  readonly critical: boolean;
+  readonly assigned: boolean;
+}
+
+/** Entrada de `LIST_PERMISSIONS`. */
+export interface ListarPermisosInput {
+  readonly profileId: number;
+}
+
+/** Respuesta de `LIST_PERMISSIONS`. */
+export interface ListarPermisosData {
+  readonly profile: PerfilBasico;
+  readonly actions: PermisoAccion[];
+}
+
+/** Entrada de `GRANT_PERMISSION`/`REVOKE_PERMISSION`. */
+export interface PermisoInput {
+  readonly profileId: number;
+  readonly action: string;
+}
+
+/** Respuesta de `GRANT_PERMISSION`. */
+export interface ConcederPermisoData {
+  readonly profileId: number;
+  readonly profile: PerfilBasico;
+  readonly action: string;
+  readonly assigned: true;
+  readonly alreadyAssigned: boolean;
+}
+
+/** Respuesta de `REVOKE_PERMISSION`. */
+export interface RevocarPermisoData {
+  readonly profileId: number;
+  readonly profile: PerfilBasico;
+  readonly action: string;
+  readonly assigned: false;
+  readonly alreadyRemoved: boolean;
+}
+
 interface UsuarioRow extends QueryResultRow {
   id: string;
   username: string;
@@ -126,6 +188,25 @@ interface PerfilAdminRow extends QueryResultRow {
 
 interface IdRow extends QueryResultRow {
   id: number;
+}
+
+interface PermisoRow extends QueryResultRow {
+  id: number;
+  subsistema: string;
+  clase: string;
+  metodo: string;
+  action: string;
+  descripcion: string | null;
+  asignado: boolean;
+}
+
+interface AccionRow extends QueryResultRow {
+  id: number;
+  subsistema: string;
+  clase: string;
+  metodo: string;
+  action: string;
+  activo: boolean;
 }
 
 /** Traduce una fila de `perfil` a la forma inglesa `camelCase` (Art. 4.4). */
@@ -310,8 +391,96 @@ export class Perfil {
     return { profile: aPerfilAdmin(resultado.fila), changed: resultado.changed };
   }
 
+  /** `LIST_PERMISSIONS`: catálogo activo con lo asignado al perfil. */
+  async listarPermisos(input: ListarPermisosInput): Promise<ListarPermisosData> {
+    const perfil = await this.obtenerBasico(this.db, input.profileId);
+    const query = requireQuery('ListarPermisos');
+    const result = await this.db.query<PermisoRow>(
+      query.sql,
+      bind(query, { profileId: input.profileId }),
+    );
+    return {
+      profile: perfil,
+      actions: result.rows.map((fila) => ({
+        id: fila.id,
+        subsystem: fila.subsistema,
+        className: fila.clase,
+        method: fila.metodo,
+        action: fila.action,
+        description: fila.descripcion,
+        critical: esMetodoCritico(fila.action),
+        assigned: fila.asignado,
+      })),
+    };
+  }
+
+  /** `GRANT_PERMISSION`: concede una acción a un perfil (idempotente). */
+  async concederPermiso(input: PermisoInput): Promise<ConcederPermisoData> {
+    const perfil = await this.obtenerBasico(this.db, input.profileId);
+    const accion = await this.obtenerAccionActiva(input.action);
+
+    const query = requireQuery('InsertarPermiso');
+    const result = await this.db.query(
+      query.sql,
+      bind(query, { perfilId: input.profileId, metodoId: accion.id }),
+    );
+
+    await notifyInvalidation({ kind: 'permissions' });
+    return {
+      profileId: input.profileId,
+      profile: perfil,
+      action: accion.action,
+      assigned: true,
+      alreadyAssigned: result.rowCount === 0,
+    };
+  }
+
+  /** `REVOKE_PERMISSION`: revoca una acción de un perfil (idempotente). */
+  async revocarPermiso(input: PermisoInput): Promise<RevocarPermisoData> {
+    const perfil = await this.obtenerBasico(this.db, input.profileId);
+    const accion = await this.obtenerAccionActiva(input.action);
+
+    if (esPerfilProtegido(perfil.name) && esMetodoCritico(accion.action)) {
+      throw ErrorNegocio.conflict(
+        `No se puede revocar el método crítico "${accion.action}" a Superusuario`,
+      );
+    }
+
+    const query = requireQuery('EliminarPermiso');
+    const result = await this.db.query(
+      query.sql,
+      bind(query, { perfilId: input.profileId, metodoId: accion.id }),
+    );
+
+    await notifyInvalidation({ kind: 'permissions' });
+    return {
+      profileId: input.profileId,
+      profile: perfil,
+      action: accion.action,
+      assigned: false,
+      alreadyRemoved: result.rowCount === 0,
+    };
+  }
+
+  /** Perfil mínimo o `404` si no existe. */
+  private async obtenerBasico(client: Consultador, profileId: number): Promise<PerfilBasico> {
+    const fila = await this.obtenerPorId(client, profileId);
+    return { id: fila.id, name: fila.nombre_perfil, description: fila.descripcion };
+  }
+
+  /** Acción activa del catálogo o `404` si no existe o está inactiva. */
+  private async obtenerAccionActiva(action: string): Promise<AccionRow> {
+    const query = requireQuery('BuscarAccion');
+    const result = await this.db.query<AccionRow>(query.sql, bind(query, { action }));
+    const fila = result.rows[0];
+    if (fila === undefined || !fila.activo) {
+      throw ErrorNegocio.notFound(`Acción no encontrada: "${action}"`);
+    }
+    return fila;
+  }
+
   /** `404` si el perfil no existe. */
-  private async obtenerPorId(client: PoolClient, profileId: number): Promise<PerfilAdminRow> {
+  private async obtenerPorId(client: Consultador, profileId: number): Promise<PerfilAdminRow> {
     const query = requireQuery('ObtenerPerfilPorId');
     const result = await client.query<PerfilAdminRow>(query.sql, bind(query, { profileId }));
     const fila = result.rows[0];
@@ -322,7 +491,7 @@ export class Perfil {
   }
 
   /** `409` si ya existe un perfil con ese nombre (sin distinguir mayúsculas). */
-  private async exigirNombreLibre(client: PoolClient, nombre: string): Promise<void> {
+  private async exigirNombreLibre(client: Consultador, nombre: string): Promise<void> {
     const query = requireQuery('ObtenerPerfilPorNombre');
     const existente = await client.query<IdRow>(query.sql, bind(query, { nombrePerfil: nombre }));
     if (existente.rowCount !== 0) {

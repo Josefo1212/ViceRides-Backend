@@ -230,3 +230,46 @@ InsertarPermisosDesdePlantilla:
     WHERE pm.perfil_id = $2
     ON CONFLICT (perfil_id, metodo_id) DO NOTHING
     RETURNING metodo_id
+
+ListarPermisos:
+  description: 'Catálogo de acciones activas con lo asignado a un perfil'
+  params: [profileId]
+  sql: >-
+    SELECT m.id, s.nombre AS subsistema, c.nombre AS clase, m.nombre AS metodo,
+           m.action, m.descripcion,
+           (pm.perfil_id IS NOT NULL) AS asignado
+    FROM metodo m
+    JOIN clase c ON c.id = m.clase_id
+    JOIN subsistema s ON s.id = c.subsistema_id
+    LEFT JOIN permiso_metodo pm ON pm.metodo_id = m.id AND pm.perfil_id = $1
+    WHERE m.activo
+    ORDER BY s.nombre, c.nombre, m.nombre
+
+BuscarAccion:
+  description: 'Acción del catálogo por su action'
+  params: [action]
+  sql: >-
+    SELECT m.id, s.nombre AS subsistema, c.nombre AS clase, m.nombre AS metodo,
+           m.action, m.activo
+    FROM metodo m
+    JOIN clase c ON c.id = m.clase_id
+    JOIN subsistema s ON s.id = c.subsistema_id
+    WHERE m.action = $1
+    LIMIT 1
+
+InsertarPermiso:
+  description: 'Concede una acción a un perfil (idempotente)'
+  params: [perfilId, metodoId]
+  sql: >-
+    INSERT INTO permiso_metodo (perfil_id, metodo_id)
+    VALUES ($1, $2)
+    ON CONFLICT (perfil_id, metodo_id) DO NOTHING
+    RETURNING perfil_id, metodo_id
+
+EliminarPermiso:
+  description: 'Revoca una acción de un perfil'
+  params: [perfilId, metodoId]
+  sql: >-
+    DELETE FROM permiso_metodo
+    WHERE perfil_id = $1 AND metodo_id = $2
+    RETURNING perfil_id, metodo_id
