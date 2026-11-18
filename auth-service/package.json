@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit",
     "proto:sync": "sh scripts/sync-proto.sh",
     "db:migrate": "node scripts/db-migrate.mjs",
+    "db:seed": "node scripts/db-migrate.mjs && node scripts/seed-dev.mjs",
     "rbac:bootstrap": "node scripts/rbac-bootstrap.mjs"
   },
   "keywords": [],
