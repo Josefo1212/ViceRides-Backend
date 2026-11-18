@@ -17,10 +17,23 @@ import { provisionFixtures, type AuthFixtures } from './support/auth-fixtures.js
 const MIGRATION_PATH = fileURLToPath(
   new URL('../../db/migrations/001_security_actions.sql', import.meta.url),
 );
+const MIGRATION_002_PATH = fileURLToPath(
+  new URL('../../db/migrations/002_rbac_admin.sql', import.meta.url),
+);
 const SERVICE_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const ADMIN_TOKEN = 'token-execute-it';
 const ACTION_SIN_ESQUEMA = 'TEMP_NO_SCHEMA';
-const PERFILES_CON_PERMISO = ['Pasajero', 'Conductor', 'OperadorFlota', 'Superusuario'];
+const PERFILES_CON_PERMISO = [
+  'Pasajero',
+  'ClienteDelivery',
+  'Conductor',
+  'Repartidor',
+  'Comercio',
+  'OperadorFlota',
+  'Soporte',
+  'Auditor',
+  'Superusuario',
+];
 
 /** Puerto TCP libre en `127.0.0.1` (para el proceso real de apagado). */
 const freePort = (): Promise<number> =>
@@ -54,11 +67,15 @@ describe('POST /execute con cache-service por gRPC (integración)', () => {
   let perfilSinPermisoId: number;
   const emails: string[] = [];
 
-  /** Asegura el catálogo de la action (aplica la migración si no está aplicada). */
+  /** Asegura el catálogo (aplica las migraciones si no están aplicadas). */
   const ensureCatalog = async (): Promise<void> => {
     const existe = await db.query("SELECT 1 FROM metodo WHERE action = 'GET_MY_PROFILE'");
     if (existe.rowCount === 0) {
       await db.query(readFileSync(MIGRATION_PATH, 'utf8'));
+    }
+    const rbac = await db.query("SELECT 1 FROM metodo WHERE action = 'LIST_SUBSYSTEMS'");
+    if (rbac.rowCount === 0) {
+      await db.query(readFileSync(MIGRATION_002_PATH, 'utf8'));
     }
   };
 
@@ -428,7 +445,7 @@ describe('POST /execute con cache-service por gRPC (integración)', () => {
        JOIN metodo m ON m.id = pm.metodo_id
        WHERE m.action = 'GET_MY_PROFILE'`,
     );
-    expect(permisos.rows[0]?.n).toBe(4);
+    expect(permisos.rows[0]?.n).toBe(9);
   });
 });
 
