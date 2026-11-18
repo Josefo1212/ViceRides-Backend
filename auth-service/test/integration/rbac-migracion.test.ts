@@ -138,9 +138,10 @@ describe('migración 002_rbac_admin (integración)', () => {
       `SELECT m.action, count(*)::int AS n
        FROM permiso_metodo pm
        JOIN metodo m ON m.id = pm.metodo_id
-       WHERE m.action = ANY($1::text[])
+       JOIN perfil p ON p.id = pm.perfil_id
+       WHERE m.action = ANY($1::text[]) AND p.nombre_perfil = ANY($2::text[])
        GROUP BY m.action`,
-      [PERMISOS_BASE],
+      [PERMISOS_BASE, PERFILES],
     );
     const mapa = new Map(porAccion.rows.map((fila) => [fila.action, fila.n]));
     for (const action of PERMISOS_BASE) {

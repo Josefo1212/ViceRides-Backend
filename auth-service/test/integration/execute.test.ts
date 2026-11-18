@@ -443,7 +443,9 @@ describe('POST /execute con cache-service por gRPC (integración)', () => {
       `SELECT count(*)::int AS n
        FROM permiso_metodo pm
        JOIN metodo m ON m.id = pm.metodo_id
-       WHERE m.action = 'GET_MY_PROFILE'`,
+       JOIN perfil p ON p.id = pm.perfil_id
+       WHERE m.action = 'GET_MY_PROFILE' AND p.nombre_perfil = ANY($1::text[])`,
+      [PERFILES_CON_PERMISO],
     );
     expect(permisos.rows[0]?.n).toBe(9);
   });
