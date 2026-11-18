@@ -1,9 +1,12 @@
 import type { preHandlerHookHandler } from 'fastify';
 import { ErrorNegocio } from '../errors/ErrorNegocio.js';
-import type { Security } from '../security/Security.js';
+import type { CacheClient } from '../grpc/CacheClient.js';
+import { Reason, type ResolveAndAuthorizeActionResponse } from '../grpc/proto.js';
+import type { Logger } from '../lib/logger.js';
 
 export interface AuthRbacDeps {
-  readonly security: Security;
+  readonly cache: CacheClient;
+  readonly logger: Logger;
 }
 
 /** Cuerpo esperado de `POST /execute` (el resto se ignora aquí). */
@@ -12,11 +15,12 @@ interface ExecuteBody {
 }
 
 /**
- * Resuelve la `action` con el `ActionMap` y autoriza con el
- * `PermissionMethodMap` (**deny by default**); fija `request.actionDescriptor`
- * (FR-006). Subsistema, clase y método NUNCA provienen de la entrada (Art. 3.3):
- * `action` desconocida o sin permiso → `403 FORBIDDEN`; envelope sin `action` →
- * `400 VALIDATION_ERROR`.
+ * Resuelve y autoriza la `action` en `cache-service` en un solo salto gRPC
+ * (FR-005, Art. 3.3) y fija `request.actionDescriptor` a partir del **response**
+ * (la ubicación `subsistema`/`clase`/`metodo` nunca proviene de la entrada).
+ * Mapeo de `reason`: `OK` continúa; `REVOKED` → `401`; `UNKNOWN_ACTION`,
+ * `FORBIDDEN` o desconocido → `403` (deny by default). Si `cache-service` no
+ * responde, **falla cerrado** (`503`) registrando el fallo sin el token.
  */
 export const createAuthRbac =
   (deps: AuthRbacDeps): preHandlerHookHandler =>
@@ -26,11 +30,37 @@ export const createAuthRbac =
       throw ErrorNegocio.validation('Falta la action');
     }
 
-    const descriptor = deps.security.resolveAction(action);
-    if (descriptor === undefined) throw ErrorNegocio.forbidden();
+    const { accessClaims, userContext } = request;
+    if (accessClaims === undefined || userContext === undefined) {
+      throw ErrorNegocio.tokenInvalid();
+    }
 
-    const perfiles = request.userContext?.perfiles ?? [];
-    if (!deps.security.isAllowed(descriptor, perfiles)) throw ErrorNegocio.forbidden();
+    let result: ResolveAndAuthorizeActionResponse;
+    try {
+      result = await deps.cache.resolveAndAuthorize({
+        jti: accessClaims.jti,
+        userId: userContext.usuarioId,
+        iat: accessClaims.iat,
+        perfilIds: [...userContext.perfiles],
+        action,
+      });
+    } catch (error) {
+      deps.logger.error({ err: error, requestId: request.id }, 'cache-service no disponible');
+      throw ErrorNegocio.serviceUnavailable();
+    }
 
-    request.actionDescriptor = descriptor;
+    switch (result.reason) {
+      case Reason.OK:
+        request.actionDescriptor = {
+          action,
+          subsistema: result.subsistema,
+          clase: result.clase,
+          metodo: result.metodo,
+        };
+        return;
+      case Reason.REVOKED:
+        throw ErrorNegocio.tokenInvalid();
+      default:
+        throw ErrorNegocio.forbidden();
+    }
   };

@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
 import type { Database } from '../database/Database.js';
 import { ErrorNegocio } from '../errors/ErrorNegocio.js';
+import type { CacheClient } from '../grpc/CacheClient.js';
+import type { Logger } from '../lib/logger.js';
 import { problemFromError } from '../lib/problem.js';
 import { createAuthRbac } from '../middlewares/authRbac.js';
 import { createValidate } from '../middlewares/validate.js';
@@ -13,6 +15,8 @@ export interface RoutesOptions {
   readonly db: Database;
   readonly security: Security;
   readonly jwt: JwtService;
+  readonly cache: CacheClient;
+  readonly logger: Logger;
   readonly schemaFor: (action: string) => z.ZodType | undefined;
 }
 
@@ -48,7 +52,7 @@ export const routes = async (app: FastifyInstance, options: RoutesOptions): Prom
   });
 
   const verifyJwt = createVerifyJwt({ jwt: options.jwt });
-  const authRbac = createAuthRbac({ security: options.security });
+  const authRbac = createAuthRbac({ cache: options.cache, logger: options.logger });
   const validate = createValidate({ schemaFor: options.schemaFor });
 
   app.post('/execute', { preHandler: [verifyJwt, authRbac, validate] }, async (request) => {

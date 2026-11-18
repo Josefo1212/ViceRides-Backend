@@ -7,6 +7,7 @@ import type { Config } from './config/env.js';
 import type { Database } from './database/Database.js';
 import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
+import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
 import { authRoutes } from './routes/authRoutes.js';
@@ -24,6 +25,8 @@ export interface AppOptions {
   revoked?: RevokedTokensSet;
   /** Permite inyectar el motor (con sus cachés ya cargadas) en las pruebas. */
   security?: Security;
+  /** Permite inyectar el cliente de `cache-service` en las pruebas (005). */
+  cache?: CacheClient;
 }
 
 // En desarrollo resuelve a `src/`; en el build, `scripts/copy-assets.mjs` copia
@@ -84,13 +87,23 @@ export const buildApp = (options: AppOptions) => {
   });
   const revoked = options.revoked ?? createRevokedTokensSet();
   const security = options.security ?? createSecurity({ db: options.db, queries });
+  const cache =
+    options.cache ??
+    createCacheClient({
+      address: options.config.CACHE_GRPC_ADDRESS,
+      adminToken: options.config.CACHE_ADMIN_TOKEN,
+      timeoutMs: options.config.CACHE_GRPC_TIMEOUT_MS,
+    });
   app.decorate('security', security);
+  app.decorate('cache', cache);
 
   void app.register(cookie);
   void app.register(routes, {
     db: options.db,
     security,
     jwt,
+    cache,
+    logger: options.logger,
     schemaFor,
   });
   void app.register(authRoutes, {

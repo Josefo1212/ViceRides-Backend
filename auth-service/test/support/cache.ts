@@ -197,6 +197,8 @@ export interface FakeCacheClient extends CacheClient {
   setResolve(response: ResolveAndAuthorizeActionResponse): void;
   /** Hace que `resolveAndAuthorize` rechace (simula cache caído/timeout). */
   failResolve(error?: Error): void;
+  /** Peticiones recibidas por `resolveAndAuthorize`, en orden. */
+  readonly resolveCalls: readonly ResolveAndAuthorizeActionRequest[];
   /** `jti` recibidos por `revokeToken`, en orden. */
   readonly revokedTokens: readonly RevokeTokenRequest[];
   /** `userId` recibidos por `revokeUserTokens`, en orden. */
@@ -213,13 +215,15 @@ export const createFakeCacheClient = (): FakeCacheClient => {
     metodo: 'miPerfil',
     reason: Reason.OK,
   };
+  const resolveCalls: ResolveAndAuthorizeActionRequest[] = [];
   const revokedTokens: RevokeTokenRequest[] = [];
   const revokedUsers: RevokeUserTokensRequest[] = [];
   let reloadCount = 0;
   let closed = false;
 
   return {
-    resolveAndAuthorize: async () => {
+    resolveAndAuthorize: async (input) => {
+      resolveCalls.push(input);
       if (resolveResult instanceof Error) throw resolveResult;
       return resolveResult;
     },
@@ -244,6 +248,7 @@ export const createFakeCacheClient = (): FakeCacheClient => {
     failResolve: (error = new Error('cache-service no disponible')) => {
       resolveResult = error;
     },
+    resolveCalls,
     revokedTokens,
     revokedUsers,
     get reloadCount() {

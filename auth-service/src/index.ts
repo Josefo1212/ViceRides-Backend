@@ -41,6 +41,7 @@ const bootstrap = async (): Promise<void> => {
     logger.info({ signal }, 'apagando servicio');
     try {
       await app.close();
+      app.cache.close();
       await db.close();
       process.exit(0);
     } catch (error) {

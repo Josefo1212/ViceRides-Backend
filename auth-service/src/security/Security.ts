@@ -5,6 +5,7 @@ import type { QueryResultRow } from 'pg';
 import type { QueryCatalog } from '../bo/Security/loader.js';
 import type { Database } from '../database/Database.js';
 import { ErrorNegocio } from '../errors/ErrorNegocio.js';
+import type { CacheClient } from '../grpc/CacheClient.js';
 import type { AccessClaims, UserContext } from '../lib/context.js';
 
 export type { UserContext } from '../lib/context.js';
@@ -211,6 +212,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** Motor de reflexión y cachés RBAC, decorado por `buildApp`. */
     security: Security;
+    /** Cliente gRPC de `cache-service`, decorado por `buildApp` (005). */
+    cache: CacheClient;
   }
   interface FastifyRequest {
     /** Contexto del usuario, fijado por `verifyJwt` (Art. 4.5). */
