@@ -37,6 +37,10 @@ export interface CacheDouble {
   readonly readTokens: readonly (string | undefined)[];
   /** Peticiones recibidas por `ResolveAndAuthorizeAction`, en orden. */
   readonly resolveCalls: readonly ResolveAndAuthorizeActionRequest[];
+  /** Peticiones recibidas por `RevokeUserTokens`, en orden (spec 006). */
+  readonly revokedUserEntries: readonly RevokeUserTokensRequest[];
+  /** Veces que se recibió `ReloadPermissions` (spec 006). */
+  readonly reloadCount: number;
   isRevoked(jti: string): boolean;
   stop(): Promise<void>;
 }
@@ -73,6 +77,8 @@ export const startCacheDouble = async (options: CacheDoubleOptions = {}): Promis
   const revokedUsers = new Map<string, number>();
   const readTokens: (string | undefined)[] = [];
   const resolveCalls: ResolveAndAuthorizeActionRequest[] = [];
+  const revokedUserEntries: RevokeUserTokensRequest[] = [];
+  let reloadCount = 0;
 
   const isWriteAuthorized = (metadata: grpc.Metadata): boolean =>
     metadata.get(CREDENTIAL_HEADER)[0] === adminToken;
@@ -150,6 +156,7 @@ export const startCacheDouble = async (options: CacheDoubleOptions = {}): Promis
       unauthenticated(callback);
       return;
     }
+    revokedUserEntries.push(call.request);
     revokedUsers.set(call.request.userId, call.request.since);
     callback(null, { ok: true });
   };
@@ -162,6 +169,7 @@ export const startCacheDouble = async (options: CacheDoubleOptions = {}): Promis
       unauthenticated(callback);
       return;
     }
+    reloadCount += 1;
     callback(null, { ok: true, actionCount: actions.size, permissionCount: permissions.size });
   };
 
@@ -188,6 +196,10 @@ export const startCacheDouble = async (options: CacheDoubleOptions = {}): Promis
     adminToken,
     readTokens,
     resolveCalls,
+    revokedUserEntries,
+    get reloadCount() {
+      return reloadCount;
+    },
     isRevoked: (jti) => revokedJtis.has(jti),
     stop: () =>
       new Promise<void>((resolveStop, reject) => {
