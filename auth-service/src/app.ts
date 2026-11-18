@@ -82,7 +82,7 @@ export const buildApp = (options: AppOptions) => {
     publicKeyPem: options.config.JWT_PUBLIC_KEY,
     accessTtlSeconds: options.config.ACCESS_TOKEN_TTL_MIN * 60,
   });
-  const security = options.security ?? createSecurity({ db: options.db, queries });
+  const security = options.security ?? createSecurity({ db: options.db });
   const cache =
     options.cache ??
     createCacheClient({

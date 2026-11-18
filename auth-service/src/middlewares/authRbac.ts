@@ -52,7 +52,6 @@ export const createAuthRbac =
     switch (result.reason) {
       case Reason.OK:
         request.actionDescriptor = {
-          action,
           subsistema: result.subsistema,
           clase: result.clase,
           metodo: result.metodo,

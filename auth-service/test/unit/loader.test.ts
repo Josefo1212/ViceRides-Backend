@@ -57,9 +57,10 @@ describe('bo/Security/loader', () => {
         'RevocarRefreshToken',
         'RevocarFamilia',
         'ObtenerUsuarioSesion',
-        'CargarActionMap',
-        'CargarPermissionMethodMap',
       ]),
     );
+    // 005/T-008: el catálogo de RBAC local ya no existe (vive en cache-service).
+    expect(Object.keys(catalog)).not.toContain('CargarActionMap');
+    expect(Object.keys(catalog)).not.toContain('CargarPermissionMethodMap');
   });
 });

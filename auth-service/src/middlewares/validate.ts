@@ -7,32 +7,35 @@ export interface ValidateDeps {
   readonly schemaFor: (action: string) => z.ZodType | undefined;
 }
 
-/** Cuerpo de `POST /execute`: solo se sanea `params`. */
+/** Cuerpo de `POST /execute`: la `action` elige el esquema; se sanea `params`. */
 interface ExecuteBody {
+  readonly action?: unknown;
   params?: unknown;
 }
 
 /**
- * Valida `params` con el esquema Zod de la `action` resuelta (FR-007, Art. 3.6).
- * Sin esquema registrado → `500 INTERNAL_ERROR` (hueco de servidor, no se
- * ejecuta); `params` inválidos → `400 VALIDATION_ERROR`. Deja `params` saneado.
+ * Valida `params` con el esquema Zod de la `action` (FR-010, Art. 3.6). La
+ * `action` es la misma que `authRbac` ya autorizó en `cache-service` (el
+ * descriptor no la propaga, FR-008). Sin esquema registrado → `500
+ * INTERNAL_ERROR` (hueco de servidor, no se ejecuta); `params` inválidos → `400
+ * VALIDATION_ERROR`. Deja `params` saneado.
  */
 export const createValidate =
   (deps: ValidateDeps): preHandlerHookHandler =>
   async (request) => {
-    const descriptor = request.actionDescriptor;
-    if (descriptor === undefined) throw ErrorNegocio.forbidden();
-
-    const schema = deps.schemaFor(descriptor.action);
-    if (schema === undefined) {
-      throw new ErrorNegocio(
-        'INTERNAL_ERROR',
-        `Action sin esquema registrado: ${descriptor.action}`,
-        { expose: false },
-      );
-    }
+    if (request.actionDescriptor === undefined) throw ErrorNegocio.forbidden();
 
     const body = request.body as ExecuteBody | undefined;
+    const action = body?.action;
+    if (typeof action !== 'string' || action.length === 0) throw ErrorNegocio.forbidden();
+
+    const schema = deps.schemaFor(action);
+    if (schema === undefined) {
+      throw new ErrorNegocio('INTERNAL_ERROR', `Action sin esquema registrado: ${action}`, {
+        expose: false,
+      });
+    }
+
     const parsed = schema.safeParse(body?.params ?? {});
     if (!parsed.success) {
       const detalle = parsed.error.issues

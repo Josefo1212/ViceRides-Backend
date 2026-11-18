@@ -75,7 +75,6 @@ describe('middlewares/authRbac (delegación en cache-service)', () => {
 
     expect(error).toBeUndefined();
     expect(req.actionDescriptor).toEqual({
-      action: 'ACCION_RARA',
       subsistema: 'Inventario',
       clase: 'Producto',
       metodo: 'listar',

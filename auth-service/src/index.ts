@@ -1,7 +1,6 @@
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig, type Config } from './config/env.js';
 import { Database } from './database/Database.js';
-import { schemaFor } from './dtos/actions.js';
 import { createLogger } from './lib/logger.js';
 
 const bootstrap = async (): Promise<void> => {
@@ -21,20 +20,15 @@ const bootstrap = async (): Promise<void> => {
   const db = new Database(config);
   const app = buildApp({ config, db, logger });
 
-  // Motor de reflexión y cachés RBAC antes de escuchar (FR-001, FR-003, FR-004).
+  // Motor de reflexión antes de escuchar (FR-001). El RBAC y las revocaciones
+  // viven en cache-service (005), así que no se cargan cachés aquí.
   try {
     app.security.refreshBo();
-    await app.security.loadCaches();
   } catch (error) {
     logger.error({ err: error }, 'no se pudo cargar el motor de seguridad');
     await app.close();
     await db.close();
     process.exit(1);
-  }
-  for (const action of app.security.actionMap.keys()) {
-    if (schemaFor(action) === undefined) {
-      logger.warn({ action }, 'action sin esquema Zod registrado: no se ejecutará');
-    }
   }
 
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
