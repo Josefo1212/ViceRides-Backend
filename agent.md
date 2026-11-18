@@ -328,10 +328,11 @@ en `docs/adr/` y la configuración de orquestación en la raíz.
 - `001-auth-schema`: migraciones de las tablas de identidad y RBAC (entidad_federal, ciudad, persona, usuario, perfil, usuario_perfil, refresh_token, RBAC con `metodo.action`), configuración, health. Parte de `init.sql` como baseline.
 - `002-registro-login`: registro, login con argon2id, bloqueo por intentos fallidos.
 - `003-jwt-refresh`: emisión de JWT, JWKS, rotación de refresh con detección de reutilización, logout (notifica `RevokeToken` a `cache-service`).
-- `004-security-engine`: `Security.ts` (BoMap, ClaseCache, `executeMethod`), cliente gRPC de `cache-service`, middlewares (`verifyJwt`, `authRbac`, `validate`) y `POST /execute`.
-- `005-rbac-admin`: BO de administración (perfil, subsistema, menu, opcion, clase, metodo con su `action`, permisos y catálogo geográfico) expuestos como `actions`; notifica `ReloadPermissions` y `RevokeUserTokens` a `cache-service`.
-- `006-grpc-contract`: servidor gRPC `:50051` (`GetUserContext`, `GetJwks`), pruebas de contrato.
-- `007-hardening`: rate limit, auditoría, revisión de seguridad.
+- `004-security-engine`: `Security.ts` (BoMap, ClaseCache, `executeMethod`), middlewares (`verifyJwt`, `authRbac`, `validate`) y `POST /execute` (RBAC en RAM, transitorio).
+- `005-cache-client`: `auth-service` sin estado: cliente gRPC de `cache-service` (`ResolveAndAuthorizeAction`, `RevokeToken`, `RevokeUserTokens`, `ReloadPermissions`), `authRbac` delega la resolución/autorización y `logout` notifica `RevokeToken`; se retiran `ActionMap`, `PermissionMethodMap` y `RevokedTokensSet`.
+- `006-rbac-admin`: BO de administración (perfil, subsistema, menu, opcion, clase, metodo con su `action`, permisos y catálogo geográfico) expuestos como `actions`; notifica `ReloadPermissions` y `RevokeUserTokens` a `cache-service`.
+- `007-grpc-contract`: servidor gRPC `:50051` (`GetUserContext`, `GetJwks`), pruebas de contrato.
+- `008-hardening`: rate limit, auditoría, revisión de seguridad.
 
 **Fase 3 — `api-viajes`**
 - `010-motor-execute`: `Security.ts` local, clientes gRPC (`cache-service` y `auth-service`), `verifyJwt`, `authRbac`, `POST /execute`, health.
