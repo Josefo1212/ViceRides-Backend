@@ -52,7 +52,7 @@ export const createGrpcServer = (options: GrpcServerOptions): GrpcServer => {
     const address = `${options.host}:${options.port}`;
     const port = await new Promise<number>((resolve, reject) => {
       server.bindAsync(address, grpc.ServerCredentials.createInsecure(), (error, boundPort) => {
-        if (error !== null) {
+        if (error) {
           reject(error);
           return;
         }
@@ -65,7 +65,7 @@ export const createGrpcServer = (options: GrpcServerOptions): GrpcServer => {
 
   const stop = async (): Promise<void> => {
     await new Promise<void>((resolve, reject) => {
-      server.tryShutdown((error) => (error !== null ? reject(error) : resolve()));
+      server.tryShutdown((error) => (error ? reject(error) : resolve()));
     });
   };
 
