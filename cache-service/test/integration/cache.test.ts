@@ -28,7 +28,8 @@ const waitFor = async (url: string, timeoutMs = 20_000): Promise<Response> => {
 const startService = (env: Record<string, string>): ChildProcess =>
   spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: SERVICE_ROOT,
-    env: { ...process.env, ...env },
+    // CACHE_ADMIN_TOKEN es obligatoria desde 031 (AC-014): se aporta siempre.
+    env: { ...process.env, CACHE_ADMIN_TOKEN: 'token-de-prueba', ...env },
     stdio: ['ignore', 'ignore', 'ignore'],
   });
 

@@ -5,16 +5,6 @@ import { z } from 'zod';
 // llegan por el entorno y este archivo no pisa lo ya definido.
 loadDotenv({ quiet: true });
 
-/**
- * Cadena opcional: un valor vacío o en blanco se trata como ausente (para que
- * `CACHE_ADMIN_TOKEN=` en el `.env` no rompa el arranque de 030).
- */
-const optionalString = () =>
-  z.preprocess(
-    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
-    z.string().min(1).optional(),
-  );
-
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   SERVICE_NAME: z.string().min(1).default('cache-service'),
@@ -37,8 +27,8 @@ const envSchema = z.object({
   // Recarga periódica del RBAC (FR-010). 0 desactiva la recarga.
   CACHE_REFRESH_SECONDS: z.coerce.number().int().min(0).default(300),
 
-  // Credencial interna de escritura (Art. 3.7). Opcional en 030; obligatoria en 031.
-  CACHE_ADMIN_TOKEN: optionalString(),
+  // Credencial interna de escritura (Art. 3.7). Obligatoria desde 031.
+  CACHE_ADMIN_TOKEN: z.string().trim().min(1),
 });
 
 /** Configuración tipada del servicio (inmutable una vez validada). */

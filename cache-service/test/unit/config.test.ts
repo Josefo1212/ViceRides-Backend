@@ -3,6 +3,7 @@ import { ConfigError, loadConfig } from '../../src/config/env.js';
 
 const validEnv = {
   DATABASE_URL: 'postgresql://user:pass@host/db?sslmode=require',
+  CACHE_ADMIN_TOKEN: 'token-de-prueba',
 };
 
 describe('config/env', () => {
@@ -67,12 +68,13 @@ describe('config/env', () => {
     expect(() => loadConfig({ ...validEnv, PORT: '0' })).toThrowError(/PORT/);
   });
 
-  it('T-002: CACHE_ADMIN_TOKEN es opcional y el vacío cuenta como ausente', () => {
-    expect(loadConfig(validEnv).CACHE_ADMIN_TOKEN).toBeUndefined();
-    expect(loadConfig({ ...validEnv, CACHE_ADMIN_TOKEN: '' }).CACHE_ADMIN_TOKEN).toBeUndefined();
-    expect(loadConfig({ ...validEnv, CACHE_ADMIN_TOKEN: '   ' }).CACHE_ADMIN_TOKEN).toBeUndefined();
-    expect(loadConfig({ ...validEnv, CACHE_ADMIN_TOKEN: 'secreto' }).CACHE_ADMIN_TOKEN).toBe(
-      'secreto',
+  it('AC-014: CACHE_ADMIN_TOKEN es obligatoria y nombra la variable', () => {
+    expect(() => loadConfig({ DATABASE_URL: validEnv.DATABASE_URL })).toThrowError(
+      /CACHE_ADMIN_TOKEN/,
     );
+    expect(() => loadConfig({ ...validEnv, CACHE_ADMIN_TOKEN: '   ' })).toThrowError(
+      /CACHE_ADMIN_TOKEN/,
+    );
+    expect(loadConfig(validEnv).CACHE_ADMIN_TOKEN).toBe('token-de-prueba');
   });
 });
