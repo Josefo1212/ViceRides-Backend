@@ -5,7 +5,7 @@ import type { QueryResultRow } from 'pg';
 import type { QueryCatalog } from '../bo/Security/loader.js';
 import type { Database } from '../database/Database.js';
 import { ErrorNegocio } from '../errors/ErrorNegocio.js';
-import type { UserContext } from '../lib/context.js';
+import type { AccessClaims, UserContext } from '../lib/context.js';
 
 export type { UserContext } from '../lib/context.js';
 
@@ -215,6 +215,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Contexto del usuario, fijado por `verifyJwt` (Art. 4.5). */
     userContext?: UserContext;
+    /** Claims mínimos del access token, fijados por `verifyJwt` (005, Q2). */
+    accessClaims?: AccessClaims;
     /** Acción resuelta, fijada por `authRbac`. */
     actionDescriptor?: ActionDescriptor;
   }

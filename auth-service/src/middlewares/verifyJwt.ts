@@ -1,6 +1,5 @@
 import type { preHandlerHookHandler } from 'fastify';
 import { ErrorNegocio } from '../errors/ErrorNegocio.js';
-import type { RevokedTokensSet } from '../security/RevokedTokensSet.js';
 import type { JwtService } from '../services/JwtService.js';
 
 /** `Authorization: Bearer <token>` (case-insensitive). */
@@ -8,14 +7,14 @@ const BEARER = /^Bearer\s+(.+)$/i;
 
 export interface VerifyJwtDeps {
   readonly jwt: JwtService;
-  readonly revoked: RevokedTokensSet;
 }
 
 /**
- * Verifica el access token **localmente** (clave pública, sin BD) y rechaza el
- * `jti` revocado; fija `request.userContext` (FR-005). Cualquier fallo es
- * `401 AUTH_TOKEN_INVALID`: ausente, mal formado, expirado o revocado. Nunca
- * registra el token (FR-013).
+ * Verifica el access token **localmente** (clave pública propia, sin BD) y fija
+ * `request.userContext` y `request.accessClaims = { jti, iat }` (FR-004). Ya **no**
+ * comprueba revocaciones: ese estado vive en `cache-service`. Cualquier fallo es
+ * `401 AUTH_TOKEN_INVALID`: ausente, mal formado o expirado. Nunca registra el
+ * token.
  */
 export const createVerifyJwt =
   (deps: VerifyJwtDeps): preHandlerHookHandler =>
@@ -30,7 +29,6 @@ export const createVerifyJwt =
     } catch {
       throw ErrorNegocio.tokenInvalid();
     }
-    if (deps.revoked.has(claims.jti)) throw ErrorNegocio.tokenInvalid();
 
     request.userContext = {
       usuarioId: claims.sub,
@@ -38,4 +36,5 @@ export const createVerifyJwt =
       perfiles: claims.perfiles,
       requestId: request.id,
     };
+    request.accessClaims = { jti: claims.jti, iat: claims.iat };
   };

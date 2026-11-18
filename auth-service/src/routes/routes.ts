@@ -6,7 +6,6 @@ import { problemFromError } from '../lib/problem.js';
 import { createAuthRbac } from '../middlewares/authRbac.js';
 import { createValidate } from '../middlewares/validate.js';
 import { createVerifyJwt } from '../middlewares/verifyJwt.js';
-import type { RevokedTokensSet } from '../security/RevokedTokensSet.js';
 import type { Security } from '../security/Security.js';
 import type { JwtService } from '../services/JwtService.js';
 
@@ -14,7 +13,6 @@ export interface RoutesOptions {
   readonly db: Database;
   readonly security: Security;
   readonly jwt: JwtService;
-  readonly revoked: RevokedTokensSet;
   readonly schemaFor: (action: string) => z.ZodType | undefined;
 }
 
@@ -49,7 +47,7 @@ export const routes = async (app: FastifyInstance, options: RoutesOptions): Prom
     return { status: 'ready' };
   });
 
-  const verifyJwt = createVerifyJwt({ jwt: options.jwt, revoked: options.revoked });
+  const verifyJwt = createVerifyJwt({ jwt: options.jwt });
   const authRbac = createAuthRbac({ security: options.security });
   const validate = createValidate({ schemaFor: options.schemaFor });
 

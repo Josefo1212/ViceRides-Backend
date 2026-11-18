@@ -91,7 +91,6 @@ export const buildApp = (options: AppOptions) => {
     db: options.db,
     security,
     jwt,
-    revoked,
     schemaFor,
   });
   void app.register(authRoutes, {

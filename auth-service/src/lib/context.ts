@@ -11,3 +11,15 @@ export interface UserContext {
   readonly perfiles: number[];
   readonly requestId: string;
 }
+
+/**
+ * Claims mínimos del access token que el pipeline necesita para autorizar en
+ * `cache-service` (005, Q2). No forma parte del contrato de los BO: vive aparte
+ * de `UserContext` para no alterarlo (Art. 4.5). Nunca contiene el token.
+ */
+export interface AccessClaims {
+  /** Claim `jti` del access token (uuid). */
+  readonly jti: string;
+  /** Claim `iat` en segundos Unix. */
+  readonly iat: number;
+}
