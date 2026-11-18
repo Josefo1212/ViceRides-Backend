@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package vicerides.cache.v1;
+
+// Contrato gRPC de cache-service (dueño). Campos en camelCase (Art. 4.1:
+// keepCase). Los timestamps son segundos Unix, coherentes con iat/exp del JWT.
+service CacheService {
+  rpc ResolveAndAuthorizeAction(ResolveAndAuthorizeActionRequest)
+      returns (ResolveAndAuthorizeActionResponse);
+  rpc RevokeToken(RevokeTokenRequest) returns (Ack);
+  rpc RevokeUserTokens(RevokeUserTokensRequest) returns (Ack);
+  rpc ReloadPermissions(ReloadPermissionsRequest) returns (ReloadPermissionsResponse);
+}
+
+message ResolveAndAuthorizeActionRequest {
+  string jti = 1;              // jti del access token (uuid)
+  string userId = 2;           // sub del JWT
+  int64 iat = 3;               // segundos Unix (claim iat)
+  repeated int32 perfilIds = 4;
+  string action = 5;           // p. ej. GET_MY_PROFILE
+}
+
+message ResolveAndAuthorizeActionResponse {
+  enum Reason {
+    OK = 0;
+    REVOKED = 1;
+    FORBIDDEN = 2;
+    UNKNOWN_ACTION = 3;
+  }
+  bool allowed = 1;
+  string subsistema = 2;       // vacío si UNKNOWN_ACTION
+  string clase = 3;            // vacío si UNKNOWN_ACTION
+  string metodo = 4;           // vacío si UNKNOWN_ACTION
+  Reason reason = 5;
+}
+
+message RevokeTokenRequest {
+  string jti = 1;
+  int64 expiresAt = 2;         // segundos Unix (exp del token)
+}
+
+message RevokeUserTokensRequest {
+  string userId = 1;
+  int64 since = 2;             // segundos Unix
+}
+
+message Ack {
+  bool ok = 1;
+}
+
+message ReloadPermissionsRequest {}
+
+message ReloadPermissionsResponse {
+  bool ok = 1;
+  int32 actionCount = 2;
+  int32 permissionCount = 3;
+}
