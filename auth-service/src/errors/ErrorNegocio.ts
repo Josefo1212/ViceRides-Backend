@@ -58,6 +58,11 @@ export class ErrorNegocio extends Error {
     return new ErrorNegocio('NOT_FOUND', message);
   }
 
+  /** Conflicto de estado: duplicados, perfil protegido, anti-bloqueo (FR-005…FR-013). */
+  static conflict(message = 'El recurso entra en conflicto'): ErrorNegocio {
+    return new ErrorNegocio('CONFLICT', message);
+  }
+
   static serviceUnavailable(message = 'Servicio no disponible'): ErrorNegocio {
     return new ErrorNegocio('SERVICE_UNAVAILABLE', message);
   }
