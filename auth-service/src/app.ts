@@ -8,6 +8,7 @@ import type { Database } from './database/Database.js';
 import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
 import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
+import { setInvalidationPort, type InvalidationPort } from './lib/invalidation.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
 import { authRoutes } from './routes/authRoutes.js';
@@ -92,6 +93,27 @@ export const buildApp = (options: AppOptions) => {
     });
   app.decorate('security', security);
   app.decorate('cache', cache);
+
+  // Puerto de invalidación (spec 006): los BO piden recargar permisos o revocar
+  // los tokens de un usuario; el adaptador lo traduce al `CacheClient` con
+  // best-effort (nunca registra el token ni la credencial, Art. 3.7).
+  const invalidationPort: InvalidationPort = {
+    reloadPermissions: async () => {
+      try {
+        await cache.reloadPermissions();
+      } catch (error) {
+        options.logger.error({ err: error }, 'no se pudo notificar ReloadPermissions');
+      }
+    },
+    revokeUserTokens: async (userId) => {
+      try {
+        await cache.revokeUserTokens({ userId, since: Math.floor(Date.now() / 1000) });
+      } catch (error) {
+        options.logger.error({ err: error }, 'no se pudo notificar RevokeUserTokens');
+      }
+    },
+  };
+  setInvalidationPort(invalidationPort);
 
   void app.register(cookie);
   void app.register(routes, {
