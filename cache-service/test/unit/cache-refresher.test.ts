@@ -108,4 +108,40 @@ describe('services/CacheRefresher', () => {
     await vi.advanceTimersByTimeAsync(15_000);
     expect((db.query as ReturnType<typeof vi.fn>).mock.calls.length).toBe(llamadas);
   });
+
+  it('AC-010: reload() hace el swap y devuelve el snapshot', async () => {
+    const store = new CacheStore();
+    const refresher = createCacheRefresher({
+      store,
+      db: fakeDb(),
+      queries,
+      intervalSeconds: 0,
+      logger: createLogger({ level: 'silent', serviceName: 'test' }),
+    });
+
+    const snapshot = await refresher.reload();
+    expect(store.snapshot()).toBe(snapshot);
+    expect(snapshot.actionMap.has('GET_MY_PROFILE')).toBe(true);
+    expect(snapshot.permissionMethodMap.has('Security_Perfil_miPerfil_3')).toBe(true);
+  });
+
+  it('AC-010: reload() propaga el fallo y conserva los mapas previos', async () => {
+    const store = new CacheStore();
+    const previo: CacheSnapshot = {
+      actionMap: new Map([['VIEJO', { subsistema: 'S', clase: 'C', metodo: 'm' }]]),
+      permissionMethodMap: new Map(),
+    };
+    store.replace(previo);
+
+    const refresher = createCacheRefresher({
+      store,
+      db: fakeDb(() => Promise.reject(new Error('Neon caído'))),
+      queries,
+      intervalSeconds: 0,
+      logger: createLogger({ level: 'silent', serviceName: 'test' }),
+    });
+
+    await expect(refresher.reload()).rejects.toThrow('Neon caído');
+    expect(store.snapshot()).toBe(previo);
+  });
 });

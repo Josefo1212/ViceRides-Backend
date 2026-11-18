@@ -1,5 +1,5 @@
 import type { CacheStore } from '../cache/CacheStore.js';
-import { buildSnapshot, type QueryCatalog } from '../cache/loader.js';
+import { buildSnapshot, type CacheSnapshot, type QueryCatalog } from '../cache/loader.js';
 import type { Database } from '../database/Database.js';
 import type { Logger } from '../lib/logger.js';
 
@@ -19,20 +19,29 @@ export interface CacheRefresher {
   stop(): void;
   /** Reconstruye los mapas ahora; ante fallo conserva los previos (FR-010). */
   refreshNow(): Promise<void>;
+  /** Reconstruye los mapas y hace el cambio atómico; **propaga** el fallo (031). */
+  reload(): Promise<CacheSnapshot>;
 }
 
 /**
  * Recarga periódica del RBAC (FR-010, FR-013). Ante un fallo **no** sustituye
  * los mapas: registra el error y conserva el último *snapshot* bueno. `031`
- * reutiliza `refreshNow` para el RPC `ReloadPermissions`.
+ * reutiliza `reload` para el RPC `ReloadPermissions`.
  */
 export const createCacheRefresher = (deps: CacheRefresherDeps): CacheRefresher => {
   let timer: NodeJS.Timeout | undefined;
 
+  // Reconstruye y sustituye por referencia; deja que el fallo se propague para
+  // que quien lo invoque (ReloadPermissions) pueda responder INTERNAL.
+  const reload = async (): Promise<CacheSnapshot> => {
+    const next = await buildSnapshot(deps.db, deps.queries);
+    deps.store.replace(next);
+    return next;
+  };
+
   const refreshNow = async (): Promise<void> => {
     try {
-      const next = await buildSnapshot(deps.db, deps.queries);
-      deps.store.replace(next);
+      await reload();
     } catch (error) {
       deps.logger.error(
         { err: error },
@@ -55,5 +64,5 @@ export const createCacheRefresher = (deps: CacheRefresherDeps): CacheRefresher =
     }
   };
 
-  return { start, stop, refreshNow };
+  return { start, stop, refreshNow, reload };
 };
