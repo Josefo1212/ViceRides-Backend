@@ -187,3 +187,27 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   - `src/index.ts` (T-008): primera carga **antes** de `listen` con **fallo rápido** (exit ≠ 0), refresco y apagado ordenado por `SIGTERM`/`SIGINT`.
 - **Verificación (T-009…T-011):** `lint`, `typecheck` y `format` sin advertencias; **26/26** unitarias y **6/6** de integración (Neon, ADR-0001) en verde; build + humo del `dist/` (`/healthz` 200, `/readyz` 200, `SIGTERM` → exit 0, logs JSON). `cache-service` **solo** ejecuta `SELECT`; sin `db/` ni migraciones. Docker **diferido** por decisión del responsable.
 - **Estado:** spec 030 **implementada y verificada**. Siguiente: **031-cache-grpc** (servidor gRPC `:50052`, `ResolveAndAuthorizeAction`/`RevokeToken`/`RevokeUserTokens`/`ReloadPermissions`, credencial interna y `proto/cache.proto`).
+
+## 2026-11-18 — Spec, plan y tareas de 031 (compuertas de Spec/Plan)
+
+- **`cache-service/specs/031-cache-grpc/{spec.md,plan.md,data-model.md,tasks.md}` creados y aprobados** por el responsable (compuertas de Spec, Plan y Tasks).
+- **Alcance:** publicar el contrato gRPC de `cache-service` (`:50052`, paquete `vicerides.cache.v1`, servicio `CacheService`) con cuatro RPC: `ResolveAndAuthorizeAction` (lectura abierta), `RevokeToken`, `RevokeUserTokens` y `ReloadPermissions` (escritura con credencial interna `x-cache-token`).
+- **Decisiones aprobadas (Q1–Q4):** (1) *server reflection* solo cuando `NODE_ENV !== 'production'`; (2) `iat >= since` sigue vigente hasta expirar (el TTL de 15 min acota la ventana); (3) `action` mal formada (no vacía) → `UNKNOWN_ACTION` (solo vacía → `INVALID_ARGUMENT`); (4) las pruebas de contrato enlazan a un puerto **efímero** (`:0`).
+- **Diseño:** `proto/cache.proto`; `src/grpc/{proto,credential,handlers,server}.ts`; `src/services/AuthorizationService.ts` (puro, precedencia `REVOKED` → `UNKNOWN_ACTION` → `FORBIDDEN` → `OK`); `CacheRefresher.reload()` (propaga el fallo; `refreshNow()` lo conserva); `CACHE_ADMIN_TOKEN` pasa a **obligatoria**; timestamps `int64` en **segundos** y conversión a ms en el handler; sin `server.start()` (`bindAsync` ya escucha).
+- **Estado:** compuertas cerradas; implementación iniciada con un commit por tarea.
+
+## 2026-11-18 — `cache-service` 031 implementada (servidor gRPC y cierre)
+
+- **`tasks.md` de 031 aprobado** por el responsable; un commit por tarea T-001…T-011 (T-009 es solo verificación, sin cambios de archivos).
+- **Entregado (`031-cache-grpc`):**
+  - `proto/cache.proto` + `src/grpc/proto.ts` (T-001): contrato `proto3` con los cuatro RPC y el enum `Reason`; `loadCacheProto()` con `keepCase`/`longs:Number`/`enums:Number`, `PROTO_PATH` relativo al módulo; dependencias `@grpc/grpc-js`, `@grpc/proto-loader` y `@grpc/reflection`.
+  - `src/config/env.ts` (T-002): `CACHE_ADMIN_TOKEN` pasa a `z.string().trim().min(1)` (se elimina `optionalString`); `.env.example` la documenta como obligatoria.
+  - `src/services/AuthorizationService.ts` (T-003): `resolveAndAuthorize` puro con revocaciones (`jti`, usuario con `iat < since` y `iat` anterior a `startTime`), traducción por el `ActionMap` y permiso por `permissionKey`; comparación en **segundos** (resolución del `iat`).
+  - `src/grpc/credential.ts` (T-004): `safeEqual` (digests SHA-256 + `timingSafeEqual`, no lanza por longitudes distintas) e `isWriteAuthorized`; la credencial nunca se registra.
+  - `src/services/CacheRefresher.ts` (T-005): nuevo `reload()` que hace el *swap* atómico y **propaga** el fallo; `refreshNow()` lo conserva y registra (semántica de `030`).
+  - `src/grpc/handlers.ts` (T-006): los cuatro RPC finos con validación (`INVALID_ARGUMENT`), guarda de credencial en los de escritura (`UNAUTHENTICATED`), conversión segundos→ms, mapeo de `reason` al enum y `ReloadPermissions` (`{ ok, actionCount, permissionCount }`; fallo → `INTERNAL` conservando los mapas).
+  - `src/grpc/server.ts` + `src/index.ts` (T-007): `createGrpcServer` con `start()`/`stop()` y *reflection* solo fuera de producción; el arranque inicia gRPC **antes** de HTTP (fallo → cierre + exit ≠ 0) y el apagado cierra refresco → gRPC → HTTP → pool (`exit 0`); script `test:contract`.
+  - Pruebas (T-008/T-010): `test/contract/cache.test.ts` (servidor real en `127.0.0.1:0` y cliente gRPC real sobre el **mismo** `.proto`, sin BD) e `test/integration/grpc.test.ts` (RBAC propio en Neon, arranque real, `ReloadPermissions`, autorización con/sin permiso, `SIGTERM` → exit 0 y fallo rápido sin token).
+- **Verificación (T-009…T-011):** `lint`, `typecheck` y `format` sin advertencias; **42/42** unitarias, **13/13** de contrato y **11/11** de integración (Neon, ADR-0001) en verde; build + humo del `dist/`: `/healthz` 200, `/readyz` 200, `ReloadPermissions` → `{ ok: true, actionCount: 1, permissionCount: 4 }`, `ResolveAndAuthorizeAction` desconocida → `UNKNOWN_ACTION` y `SIGTERM` → `exit 0`. `cache-service` sigue **solo** ejecutando `SELECT`; sin `db/` ni migraciones. Docker **diferido**.
+- **Estado transitorio:** `auth-service` (004) aún conserva sus mapas en RAM y su `RevokedTokensSet`; su refactor para consumir `cache-service` (`ResolveAndAuthorizeAction`, `RevokeToken`, `RevokeUserTokens`, `ReloadPermissions`) es una **spec posterior de `auth-service`**.
+- **Estado:** spec 031 **implementada y verificada**. Siguiente: spec de `auth-service` para consumir `cache-service`; luego `006-grpc-contract` (`proto/auth.proto`/`GetJwks`) y `005-rbac-admin`.
