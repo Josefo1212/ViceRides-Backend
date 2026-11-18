@@ -1,36 +1,57 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { decodeJwt } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
-import { loadQueryCatalog } from '../../src/bo/Security/loader.js';
 import { loadConfig } from '../../src/config/env.js';
 import { Database } from '../../src/database/Database.js';
-import { createLogger } from '../../src/lib/logger.js';
+import { createCacheClient, type CacheClient } from '../../src/grpc/CacheClient.js';
 import type { UserContext } from '../../src/lib/context.js';
-import { createRevokedTokensSet } from '../../src/security/RevokedTokensSet.js';
-import { createSecurity, type Security } from '../../src/security/Security.js';
+import { createLogger } from '../../src/lib/logger.js';
+import { permissionKey, startCacheDouble, type CacheDouble } from '../support/cache.js';
 import { provisionFixtures, type AuthFixtures } from './support/auth-fixtures.js';
 
-const QUERIES_PATH = fileURLToPath(new URL('../../src/bo/Security/queries.yaml', import.meta.url));
 const MIGRATION_PATH = fileURLToPath(
   new URL('../../db/migrations/001_security_actions.sql', import.meta.url),
 );
+const SERVICE_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const ADMIN_TOKEN = 'token-execute-it';
 const ACTION_SIN_ESQUEMA = 'TEMP_NO_SCHEMA';
+const PERFILES_CON_PERMISO = ['Pasajero', 'Conductor', 'OperadorFlota', 'Superusuario'];
+
+/** Puerto TCP libre en `127.0.0.1` (para el proceso real de apagado). */
+const freePort = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        reject(new Error('sin puerto asignado'));
+        return;
+      }
+      const { port } = address;
+      server.close(() => resolve(port));
+    });
+  });
 
 /**
  * Integración del camino de ejecución (`POST /execute`) contra la BD de
- * desarrollo (Neon), sin contenedores (ADR-0001). Crea sus propios usuarios y
- * datos temporales (perfil sin permiso, `metodo` sin esquema) y limpia en
- * `afterAll`.
+ * desarrollo (Neon), sin contenedores (ADR-0001). El RBAC ya no vive en
+ * `auth-service`: se consume un `cache-service` **real en proceso**
+ * (`startCacheDouble`) por gRPC sobre el mismo `cache.proto` (NFR-004).
  */
-describe('motor de reflexión y POST /execute (integración)', () => {
+describe('POST /execute con cache-service por gRPC (integración)', () => {
   let db: Database;
   let app: ReturnType<typeof buildApp>;
+  let cache: CacheClient;
+  let double: CacheDouble;
   let fixtures: AuthFixtures;
-  let security: Security;
   let perfilSinPermisoId: number;
-  let metodoSinEsquemaId: number;
   const emails: string[] = [];
 
   /** Asegura el catálogo de la action (aplica la migración si no está aplicada). */
@@ -48,60 +69,56 @@ describe('motor de reflexión y POST /execute (integración)', () => {
     const config = loadConfig();
     db = new Database(config);
     await ensureCatalog();
+    fixtures = await provisionFixtures(db);
 
-    security = createSecurity({ db, queries: loadQueryCatalog(QUERIES_PATH) });
-    security.refreshBo();
-    await security.loadCaches();
+    const perfiles = await db.query<{ id: number }>(
+      `SELECT id FROM perfil WHERE nombre_perfil = ANY($1::text[])`,
+      [PERFILES_CON_PERMISO],
+    );
+    const permissions = new Set(
+      perfiles.rows.map((fila) => permissionKey('Security', 'Perfil', 'miPerfil', fila.id)),
+    );
+
+    // El doble resuelve la action pública y una action sin esquema Zod (misma
+    // ubicación); la autorización depende del perfil, no del esquema.
+    const actions = new Map([
+      ['GET_MY_PROFILE', { subsistema: 'Security', clase: 'Perfil', metodo: 'miPerfil' }],
+      [ACTION_SIN_ESQUEMA, { subsistema: 'Security', clase: 'Perfil', metodo: 'miPerfil' }],
+    ]);
+    double = await startCacheDouble({ actions, permissions, adminToken: ADMIN_TOKEN });
+    cache = createCacheClient({
+      address: double.address,
+      adminToken: ADMIN_TOKEN,
+      timeoutMs: 2_000,
+    });
 
     app = buildApp({
       config,
       db,
       logger: createLogger({ level: 'silent', serviceName: 'auth-test' }),
-      revoked: createRevokedTokensSet(),
-      security,
+      cache,
     });
-    fixtures = await provisionFixtures(db);
+    app.security.refreshBo();
 
-    // Perfil temporal sin ningún permiso (para AC-008).
-    const perfil = await db.query(
+    // Perfil temporal sin ningún permiso (para AC-005).
+    const perfil = await db.query<{ id: number }>(
       `INSERT INTO perfil (nombre_perfil, descripcion)
        VALUES ($1, 'Perfil temporal sin permisos')
        RETURNING id`,
       [`SinPermiso-${randomUUID().slice(0, 8)}`],
     );
-    perfilSinPermisoId = perfil.rows[0]?.id as number;
-
-    // `metodo` temporal sin esquema Zod (para AC-011).
-    const metodo = await db.query(
-      `INSERT INTO metodo (clase_id, nombre, action, descripcion)
-       SELECT c.id, $1, $2, 'Método temporal sin esquema'
-       FROM clase c JOIN subsistema s ON s.id = c.subsistema_id
-       WHERE s.nombre = 'Security' AND c.nombre = 'Perfil'
-       ON CONFLICT (action) DO UPDATE SET nombre = EXCLUDED.nombre
-       RETURNING id`,
-      [`temp${randomUUID().slice(0, 6)}`, ACTION_SIN_ESQUEMA],
-    );
-    metodoSinEsquemaId = metodo.rows[0]?.id as number;
-    await db.query(
-      'INSERT INTO permiso_metodo (perfil_id, metodo_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-      [perfilSinPermisoId, metodoSinEsquemaId],
-    );
-    // El usuario por defecto tiene Pasajero; se le concede el método sin esquema.
-    await db.query(
-      `INSERT INTO permiso_metodo (perfil_id, metodo_id)
-       SELECT p.id, $1 FROM perfil p WHERE p.nombre_perfil = 'Pasajero'
-       ON CONFLICT DO NOTHING`,
-      [metodoSinEsquemaId],
-    );
-    await security.loadCaches();
+    perfilSinPermisoId = perfil.rows[0]!.id;
   });
 
   afterAll(async () => {
     await app.close();
-    await db.query('DELETE FROM permiso_metodo WHERE metodo_id = $1', [metodoSinEsquemaId]);
-    await db.query('DELETE FROM metodo WHERE id = $1', [metodoSinEsquemaId]);
+    cache.close();
+    await double.stop();
     await fixtures.cleanup(emails);
-    await db.query('DELETE FROM perfil WHERE id = $1', [perfilSinPermisoId]);
+    if (perfilSinPermisoId !== undefined) {
+      await db.query('DELETE FROM usuario_perfil WHERE perfil_id = $1', [perfilSinPermisoId]);
+      await db.query('DELETE FROM perfil WHERE id = $1', [perfilSinPermisoId]);
+    }
     await db.close();
   });
 
@@ -150,90 +167,7 @@ describe('motor de reflexión y POST /execute (integración)', () => {
       payload,
     });
 
-  it('AC-003: el ActionMap omite las filas inactivas', async () => {
-    await db.query("UPDATE metodo SET activo = false WHERE action = 'GET_MY_PROFILE'");
-    try {
-      await security.loadCaches();
-      expect(security.resolveAction('GET_MY_PROFILE')).toBeUndefined();
-    } finally {
-      await db.query("UPDATE metodo SET activo = true WHERE action = 'GET_MY_PROFILE'");
-      await security.loadCaches();
-    }
-    expect(security.resolveAction('GET_MY_PROFILE')).toMatchObject({
-      subsistema: 'Security',
-      clase: 'Perfil',
-      metodo: 'miPerfil',
-    });
-  });
-
-  it('AC-004: el PermissionMethodMap trae las llaves de los perfiles activos', async () => {
-    const perfiles = await db.query(
-      "SELECT id FROM perfil WHERE nombre_perfil IN ('Pasajero','Conductor','OperadorFlota','Superusuario')",
-    );
-    for (const fila of perfiles.rows) {
-      expect(security.permissionMethodMap.has(`Security_Perfil_miPerfil_${fila.id}`)).toBe(true);
-    }
-  });
-
-  it('AC-005: sin Authorization responde 401 AUTH_TOKEN_INVALID', async () => {
-    const response = await ejecutar(undefined, { action: 'GET_MY_PROFILE', params: {} });
-    expect(response.statusCode).toBe(401);
-    expect(response.json().code).toBe('AUTH_TOKEN_INVALID');
-  });
-
-  it('AC-006: un access token inválido responde 401 AUTH_TOKEN_INVALID', async () => {
-    const response = await ejecutar('no-es-un-jwt', { action: 'GET_MY_PROFILE', params: {} });
-    expect(response.statusCode).toBe(401);
-    expect(response.json().code).toBe('AUTH_TOKEN_INVALID');
-  });
-
-  it('AC-007: un access token revocado (logout) responde 401', async () => {
-    const creado = await registrar();
-    const token = await login(creado);
-    const logout = await app.inject({
-      method: 'POST',
-      url: '/logout',
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(logout.statusCode).toBe(200);
-
-    const response = await ejecutar(token, { action: 'GET_MY_PROFILE', params: {} });
-    expect(response.statusCode).toBe(401);
-    expect(response.json().code).toBe('AUTH_TOKEN_INVALID');
-  });
-
-  it('AC-008: action desconocida o sin permiso responde 403 FORBIDDEN', async () => {
-    const creado = await registrar();
-    const token = await login(creado);
-
-    const desconocida = await ejecutar(token, { action: 'NO_EXISTE', params: {} });
-    expect(desconocida.statusCode).toBe(403);
-    expect(desconocida.json().code).toBe('FORBIDDEN');
-
-    // Usuario con un único perfil sin permisos.
-    await db.query('DELETE FROM usuario_perfil WHERE usuario_id = $1', [creado.userId]);
-    await db.query('INSERT INTO usuario_perfil (usuario_id, perfil_id) VALUES ($1, $2)', [
-      creado.userId,
-      perfilSinPermisoId,
-    ]);
-    const sinPermisoToken = await login(creado);
-    const sinPermiso = await ejecutar(sinPermisoToken, { action: 'GET_MY_PROFILE', params: {} });
-    expect(sinPermiso.statusCode).toBe(403);
-    expect(sinPermiso.json().code).toBe('FORBIDDEN');
-  });
-
-  it('AC-009: params inválidos responden 400 VALIDATION_ERROR', async () => {
-    const creado = await registrar();
-    const token = await login(creado);
-    const response = await ejecutar(token, {
-      action: 'GET_MY_PROFILE',
-      params: { inesperado: true },
-    });
-    expect(response.statusCode).toBe(400);
-    expect(response.json().code).toBe('VALIDATION_ERROR');
-  });
-
-  it('AC-010: GET_MY_PROFILE permitida devuelve los datos públicos del usuario', async () => {
+  it('AC-002: una action permitida responde 200 con los datos del BO', async () => {
     const creado = await registrar();
     const token = await login(creado);
     const response = await ejecutar(token, { action: 'GET_MY_PROFILE', params: {} });
@@ -249,9 +183,167 @@ describe('motor de reflexión y POST /execute (integración)', () => {
       },
     });
     expect(JSON.stringify(response.json())).not.toContain('password');
+
+    // La llamada gRPC viaja con { jti, userId, iat, perfilIds, action } y sin
+    // credencial (lectura abierta, Art. 3.7).
+    const claims = decodeJwt(token);
+    const llamada = double.resolveCalls.at(-1);
+    expect(llamada).toMatchObject({
+      jti: claims.jti,
+      userId: creado.userId,
+      iat: claims.iat,
+      action: 'GET_MY_PROFILE',
+    });
+    expect(llamada?.perfilIds.length).toBeGreaterThan(0);
+    expect(double.readTokens.at(-1)).toBeUndefined();
   });
 
-  it('AC-011: una action sin esquema Zod no se ejecuta (500)', async () => {
+  it('AC-003: el descriptor proviene del response de cache-service', async () => {
+    const creado = await registrar();
+    const token = await login(creado);
+    const original = app.security.executeMethod;
+    let descriptor: unknown;
+    app.security.executeMethod = async (descriptorRecibido, params, userContext) => {
+      descriptor = descriptorRecibido;
+      return original(descriptorRecibido, params, userContext);
+    };
+    try {
+      const response = await ejecutar(token, { action: 'GET_MY_PROFILE', params: {} });
+      expect(response.statusCode).toBe(200);
+    } finally {
+      app.security.executeMethod = original;
+    }
+    expect(descriptor).toEqual({
+      subsistema: 'Security',
+      clase: 'Perfil',
+      metodo: 'miPerfil',
+    });
+  });
+
+  it('AC-011 (base): sin token o con token inválido responde 401', async () => {
+    const sinToken = await ejecutar(undefined, { action: 'GET_MY_PROFILE', params: {} });
+    expect(sinToken.statusCode).toBe(401);
+    expect(sinToken.json().code).toBe('AUTH_TOKEN_INVALID');
+
+    const invalido = await ejecutar('no-es-un-jwt', { action: 'GET_MY_PROFILE', params: {} });
+    expect(invalido.statusCode).toBe(401);
+    expect(invalido.json().code).toBe('AUTH_TOKEN_INVALID');
+  });
+
+  it('AC-004: un jti revocado responde 401 AUTH_TOKEN_INVALID', async () => {
+    const creado = await registrar();
+    const token = await login(creado);
+    const claims = decodeJwt(token);
+    await cache.revokeToken({ jti: claims.jti as string, expiresAt: claims.exp as number });
+
+    const response = await ejecutar(token, { action: 'GET_MY_PROFILE', params: {} });
+    expect(response.statusCode).toBe(401);
+    expect(response.json().code).toBe('AUTH_TOKEN_INVALID');
+  });
+
+  it('AC-011: logout revoca en cache-service y el execute posterior responde 401', async () => {
+    const creado = await registrar();
+    const token = await login(creado);
+    const jti = decodeJwt(token).jti as string;
+
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/logout',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(logout.statusCode).toBe(200);
+    expect(double.isRevoked(jti)).toBe(true);
+
+    const response = await ejecutar(token, { action: 'GET_MY_PROFILE', params: {} });
+    expect(response.statusCode).toBe(401);
+    expect(response.json().code).toBe('AUTH_TOKEN_INVALID');
+  });
+
+  it('AC-005: action desconocida o perfil sin permiso responden 403 y el BO no corre', async () => {
+    const creado = await registrar();
+    const token = await login(creado);
+
+    const original = app.security.executeMethod;
+    let ejecuciones = 0;
+    app.security.executeMethod = async (...args) => {
+      ejecuciones += 1;
+      return original(...args);
+    };
+    try {
+      const desconocida = await ejecutar(token, { action: 'NO_EXISTE', params: {} });
+      expect(desconocida.statusCode).toBe(403);
+      expect(desconocida.json().code).toBe('FORBIDDEN');
+
+      // Usuario con un único perfil sin permisos.
+      await db.query('DELETE FROM usuario_perfil WHERE usuario_id = $1', [creado.userId]);
+      await db.query('INSERT INTO usuario_perfil (usuario_id, perfil_id) VALUES ($1, $2)', [
+        creado.userId,
+        perfilSinPermisoId,
+      ]);
+      const sinPermisoToken = await login(creado);
+      const sinPermiso = await ejecutar(sinPermisoToken, { action: 'GET_MY_PROFILE', params: {} });
+      expect(sinPermiso.statusCode).toBe(403);
+      expect(sinPermiso.json().code).toBe('FORBIDDEN');
+    } finally {
+      app.security.executeMethod = original;
+    }
+    expect(ejecuciones).toBe(0);
+  });
+
+  it('AC-006: cache-service caído responde 503 y el BO no se ejecuta (falla cerrado)', async () => {
+    const muerto = await startCacheDouble({ adminToken: ADMIN_TOKEN });
+    const cacheMuerto = createCacheClient({
+      address: muerto.address,
+      adminToken: ADMIN_TOKEN,
+      timeoutMs: 500,
+    });
+    await muerto.stop();
+
+    const config = loadConfig();
+    const appMuerta = buildApp({
+      config,
+      db,
+      logger: createLogger({ level: 'silent', serviceName: 'auth-test' }),
+      cache: cacheMuerto,
+    });
+    appMuerta.security.refreshBo();
+    const original = appMuerta.security.executeMethod;
+    let ejecuciones = 0;
+    appMuerta.security.executeMethod = async (...args) => {
+      ejecuciones += 1;
+      return original(...args);
+    };
+
+    try {
+      const creado = await registrar();
+      const token = await login(creado);
+      const response = await appMuerta.inject({
+        method: 'POST',
+        url: '/execute',
+        headers: { authorization: `Bearer ${token}` },
+        payload: { action: 'GET_MY_PROFILE', params: {} },
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.json().code).toBe('SERVICE_UNAVAILABLE');
+      expect(ejecuciones).toBe(0);
+    } finally {
+      await appMuerta.close();
+      cacheMuerto.close();
+    }
+  });
+
+  it('params inválidos responden 400 VALIDATION_ERROR', async () => {
+    const creado = await registrar();
+    const token = await login(creado);
+    const response = await ejecutar(token, {
+      action: 'GET_MY_PROFILE',
+      params: { inesperado: true },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().code).toBe('VALIDATION_ERROR');
+  });
+
+  it('una action autorizada sin esquema Zod no se ejecuta (500)', async () => {
     const creado = await registrar();
     const token = await login(creado);
     const response = await ejecutar(token, { action: ACTION_SIN_ESQUEMA, params: {} });
@@ -260,12 +352,12 @@ describe('motor de reflexión y POST /execute (integración)', () => {
     expect(response.json().detail).toBeUndefined();
   });
 
-  it('AC-012: el x-request-id entrante llega al userContext del BO', async () => {
+  it('el x-request-id entrante llega al userContext del BO', async () => {
     const creado = await registrar();
     const token = await login(creado);
-    const original = security.executeMethod;
+    const original = app.security.executeMethod;
     let capturado: UserContext | undefined;
-    security.executeMethod = async (descriptor, params, userContext) => {
+    app.security.executeMethod = async (descriptor, params, userContext) => {
       capturado = userContext;
       return original(descriptor, params, userContext);
     };
@@ -277,12 +369,12 @@ describe('motor de reflexión y POST /execute (integración)', () => {
       );
       expect(response.statusCode).toBe(200);
     } finally {
-      security.executeMethod = original;
+      app.security.executeMethod = original;
     }
     expect(capturado?.requestId).toBe('req-fijo-123');
   });
 
-  it('AC-013: ErrorNegocio del BO → problem+json; error no controlado → 500', async () => {
+  it('ErrorNegocio del BO → problem+json; error no controlado → 500', async () => {
     const creado = await registrar();
     const token = await login(creado);
     // Usuario inexistente para el BO: se borra tras emitir el token.
@@ -297,8 +389,8 @@ describe('motor de reflexión y POST /execute (integración)', () => {
 
     const otro = await registrar();
     const otroToken = await login(otro);
-    const original = security.executeMethod;
-    security.executeMethod = async () => {
+    const original = app.security.executeMethod;
+    app.security.executeMethod = async () => {
       throw new Error('boom interno');
     };
     try {
@@ -307,7 +399,7 @@ describe('motor de reflexión y POST /execute (integración)', () => {
       expect(noControlado.json().code).toBe('INTERNAL_ERROR');
       expect(noControlado.json().detail).toBeUndefined();
     } finally {
-      security.executeMethod = original;
+      app.security.executeMethod = original;
     }
   });
 
@@ -338,4 +430,49 @@ describe('motor de reflexión y POST /execute (integración)', () => {
     );
     expect(permisos.rows[0]?.n).toBe(4);
   });
+});
+
+describe('apagado ordenado (AC-013)', () => {
+  /** Espera hasta que el servicio responda en `url` (o falla por timeout). */
+  const waitFor = async (url: string, timeoutMs = 30_000): Promise<Response> => {
+    const deadline = Date.now() + timeoutMs;
+    let lastError: unknown;
+    while (Date.now() < deadline) {
+      try {
+        return await fetch(url);
+      } catch (error) {
+        lastError = error;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('timeout esperando el servicio');
+  };
+
+  /** Arranca `src/index.ts` como proceso real con el entorno indicado. */
+  const startService = (env: Record<string, string>): ChildProcess =>
+    spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+      cwd: SERVICE_ROOT,
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'ignore', 'ignore'],
+    });
+
+  it('SIGTERM cierra gRPC, HTTP y el pool con código 0', async () => {
+    const port = await freePort();
+    const child = startService({
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      LOG_LEVEL: 'silent',
+    });
+    try {
+      const health = await waitFor(`http://127.0.0.1:${port}/healthz`);
+      expect(health.status).toBe(200);
+
+      const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+      child.kill('SIGTERM');
+      expect(await exited).toBe(0);
+    } finally {
+      if (child.exitCode === null) child.kill('SIGKILL');
+    }
+  }, 40_000);
 });
