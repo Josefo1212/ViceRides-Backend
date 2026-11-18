@@ -24,6 +24,17 @@ export interface AuthenticatedIdentity {
   readonly perfiles: { readonly id: number; readonly name: string }[];
 }
 
+/** Contexto del usuario para `GetUserContext` (007), ya en inglés (Art. 4.4). */
+export interface ContextoUsuario {
+  readonly userId: string;
+  readonly email: string;
+  readonly ciudadId: number;
+  readonly ciudad: string;
+  readonly entidadFederal: string;
+  readonly active: boolean;
+  readonly perfiles: { readonly id: number; readonly name: string }[];
+}
+
 /** Resultado del alta de usuario. */
 export interface RegisterResult {
   readonly userId: string;
@@ -48,6 +59,15 @@ interface IdRow extends QueryResultRow {
 interface PerfilRow extends QueryResultRow {
   id: number;
   nombre_perfil: string;
+}
+
+interface ContextoRow extends QueryResultRow {
+  id: string;
+  activo: boolean;
+  email: string;
+  ciudad_id: number;
+  ciudad: string;
+  entidad_federal: string;
 }
 
 interface PerfilIdRow extends QueryResultRow {
@@ -207,6 +227,37 @@ export class Usuario {
     return {
       usuarioId: row.id,
       email: row.email,
+      perfiles: perfiles.rows.map((perfil) => ({ id: perfil.id, name: perfil.nombre_perfil })),
+    };
+  }
+
+  /**
+   * Contexto del usuario para el contrato gRPC `GetUserContext` (007): identidad,
+   * geografía, estado y perfiles, traducidos a inglés `camelCase` (Art. 4.4).
+   * Devuelve `undefined` si el usuario no existe; solo lectura (Art. 5.3).
+   */
+  async obtenerContexto(userId: string): Promise<ContextoUsuario | undefined> {
+    const contexto = requireQuery(this.deps.queries, 'ObtenerContextoUsuario');
+    const encontrado = await this.db.query<ContextoRow>(
+      contexto.sql,
+      bind(contexto, { usuarioId: userId }),
+    );
+    const row = encontrado.rows[0];
+    if (row === undefined) return undefined;
+
+    const obtenerPerfiles = requireQuery(this.deps.queries, 'ObtenerPerfiles');
+    const perfiles = await this.db.query<PerfilRow>(
+      obtenerPerfiles.sql,
+      bind(obtenerPerfiles, { usuarioId: userId }),
+    );
+
+    return {
+      userId: row.id,
+      email: row.email,
+      ciudadId: row.ciudad_id,
+      ciudad: row.ciudad,
+      entidadFederal: row.entidad_federal,
+      active: row.activo,
       perfiles: perfiles.rows.map((perfil) => ({ id: perfil.id, name: perfil.nombre_perfil })),
     };
   }
