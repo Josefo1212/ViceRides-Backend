@@ -5,10 +5,7 @@ import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config/env.js';
 import { Database } from '../../src/database/Database.js';
 import { createLogger } from '../../src/lib/logger.js';
-import {
-  createRevokedTokensSet,
-  type RevokedTokensSet,
-} from '../../src/security/RevokedTokensSet.js';
+import { createFakeCacheClient, type FakeCacheClient } from '../support/cache.js';
 import { provisionFixtures, type AuthFixtures } from './support/auth-fixtures.js';
 
 const COOKIE = 'vr_refresh';
@@ -42,7 +39,7 @@ describe('sesión: login, refresh, logout y JWKS (integración)', () => {
   let db: Database;
   let app: ReturnType<typeof buildApp>;
   let fixtures: AuthFixtures;
-  let revoked: RevokedTokensSet;
+  let cache: FakeCacheClient;
   const emails: string[] = [];
 
   beforeAll(async () => {
@@ -52,12 +49,12 @@ describe('sesión: login, refresh, logout y JWKS (integración)', () => {
     process.env.ARGON2_PARALLELISM = '1';
     const config = loadConfig();
     db = new Database(config);
-    revoked = createRevokedTokensSet();
+    cache = createFakeCacheClient();
     app = buildApp({
       config,
       db,
       logger: createLogger({ level: 'silent', serviceName: 'auth-test' }),
-      revoked,
+      cache,
     });
     fixtures = await provisionFixtures(db);
   });
@@ -291,11 +288,34 @@ describe('sesión: login, refresh, logout y JWKS (integración)', () => {
     expect(await activasDe(creado.userId)).toBe(0);
 
     const jti = decodeJwt(accessToken).jti as string;
-    expect(revoked.has(jti)).toBe(true);
+    expect(cache.revokedTokens).toContainEqual({ jti, expiresAt: decodeJwt(accessToken).exp });
 
     const repetido = await logout();
     expect(repetido.statusCode).toBe(200);
     expect(repetido.json()).toMatchObject({ ok: true, data: { loggedOut: true } });
+  });
+
+  it('AC-007/AC-008 (005): logout notifica RevokeToken best-effort', async () => {
+    const creado = await registrar();
+    const loginRes = await login(creado.username, creado.password);
+    const { accessToken } = loginRes.json().data;
+    const claims = decodeJwt(accessToken);
+
+    const response = await logout({ authorization: `Bearer ${accessToken}` });
+    expect(response.statusCode).toBe(200);
+    expect(cache.revokedTokens).toContainEqual({ jti: claims.jti, expiresAt: claims.exp });
+
+    // AC-008: si la notificación falla, `logout` responde igual (best-effort).
+    cache.failRevoke();
+    try {
+      const otro = await registrar();
+      const otroToken = (await login(otro.username, otro.password)).json().data.accessToken;
+      const conFallo = await logout({ authorization: `Bearer ${otroToken}` });
+      expect(conFallo.statusCode).toBe(200);
+      expect(conFallo.json()).toMatchObject({ ok: true, data: { loggedOut: true } });
+    } finally {
+      cache.failRevoke(null);
+    }
   });
 
   it('AC-011: el refresh se guarda solo como hash SHA-256, nunca en claro', async () => {

@@ -7,7 +7,8 @@ import type { Database } from '../database/Database.js';
 import { loginSchema } from '../dtos/login.dto.js';
 import { createRegisterSchema } from '../dtos/registro.dto.js';
 import { ErrorNegocio } from '../errors/ErrorNegocio.js';
-import type { RevokedTokensSet } from '../security/RevokedTokensSet.js';
+import type { CacheClient } from '../grpc/CacheClient.js';
+import type { Logger } from '../lib/logger.js';
 import type { JwtService } from '../services/JwtService.js';
 import type { PasswordService } from '../services/PasswordService.js';
 
@@ -25,7 +26,8 @@ export interface AuthRoutesOptions {
   readonly queries: QueryCatalog;
   readonly passwordMinLength: number;
   readonly jwt: JwtService;
-  readonly revoked: RevokedTokensSet;
+  readonly cache: CacheClient;
+  readonly logger: Logger;
   readonly cookie: CookieSettings;
   readonly refreshTtlMs: number;
 }
@@ -80,8 +82,10 @@ export const authRoutes = async (
     });
   };
 
-  // Revoca el `jti` del access token vigente (best-effort): un token ausente,
-  // inválido o expirado simplemente no se añade al conjunto en RAM (FR-010).
+  // Revoca el `jti` del access token vigente notificando a `cache-service`
+  // (best-effort): un token ausente, inválido o expirado, o un cache caído,
+  // simplemente no rompen el `logout` (FR-006). El fallo se registra sin el
+  // token ni la credencial interna.
   const revocarAccess = async (request: FastifyRequest): Promise<void> => {
     const header = request.headers.authorization;
     if (typeof header !== 'string') return;
@@ -89,9 +93,12 @@ export const authRoutes = async (
     if (token === undefined) return;
     try {
       const claims = await options.jwt.verifyAccess(token);
-      options.revoked.add(claims.jti, new Date(claims.exp * 1000));
-    } catch {
-      // Token inválido o expirado: nada que revocar.
+      await options.cache.revokeToken({ jti: claims.jti, expiresAt: claims.exp });
+    } catch (error) {
+      options.logger.warn(
+        { err: error, requestId: request.id },
+        'no se pudo notificar la revocación del access token',
+      );
     }
   };
 

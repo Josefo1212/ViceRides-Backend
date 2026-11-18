@@ -12,7 +12,6 @@ import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
 import { authRoutes } from './routes/authRoutes.js';
 import { routes } from './routes/routes.js';
-import { createRevokedTokensSet, type RevokedTokensSet } from './security/RevokedTokensSet.js';
 import { createSecurity, type Security } from './security/Security.js';
 import { createJwtService } from './services/JwtService.js';
 import { createPasswordService } from './services/PasswordService.js';
@@ -21,8 +20,6 @@ export interface AppOptions {
   config: Config;
   db: Database;
   logger: Logger;
-  /** Permite inyectar el conjunto de `jti` revocados en las pruebas. */
-  revoked?: RevokedTokensSet;
   /** Permite inyectar el motor (con sus cachés ya cargadas) en las pruebas. */
   security?: Security;
   /** Permite inyectar el cliente de `cache-service` en las pruebas (005). */
@@ -85,7 +82,6 @@ export const buildApp = (options: AppOptions) => {
     publicKeyPem: options.config.JWT_PUBLIC_KEY,
     accessTtlSeconds: options.config.ACCESS_TOKEN_TTL_MIN * 60,
   });
-  const revoked = options.revoked ?? createRevokedTokensSet();
   const security = options.security ?? createSecurity({ db: options.db, queries });
   const cache =
     options.cache ??
@@ -116,7 +112,8 @@ export const buildApp = (options: AppOptions) => {
     queries,
     passwordMinLength: options.config.AUTH_PASSWORD_MIN_LENGTH,
     jwt,
-    revoked,
+    cache,
+    logger: options.logger,
     cookie: {
       name: options.config.REFRESH_COOKIE_NAME,
       path: options.config.REFRESH_COOKIE_PATH,
