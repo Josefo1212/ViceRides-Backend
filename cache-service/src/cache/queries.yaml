@@ -1,0 +1,33 @@
+# Catálogo de sentencias SQL parametrizadas de cache-service.
+#
+# Formato:
+#   NOMBRE_DE_QUERY:
+#     description: "para qué sirve"        # opcional
+#     params: [nombre1, nombre2]           # en el orden de $1..$n
+#     sql: "SELECT ... WHERE col = $1"
+#
+# SOLO LECTURA (Art. 1.3): aquí únicamente hay SELECT. Nunca se concatena SQL:
+# siempre parámetros por nombre (Art. 2.5). El loader valida al arrancar que el
+# `$n` más alto coincide con `params.length`.
+
+CargarActionMap:
+  description: 'ActionMap: action -> (subsistema, clase, metodo) activos'
+  sql: >-
+    SELECT s.nombre AS subsistema, c.nombre AS clase, m.nombre AS metodo, m.action
+    FROM metodo m
+    JOIN clase c ON c.id = m.clase_id
+    JOIN subsistema s ON s.id = c.subsistema_id
+    WHERE m.activo AND c.activo AND s.activo
+    ORDER BY m.action
+
+CargarPermissionMethodMap:
+  description: 'PermissionMethodMap: Subsistema_Clase_metodo_perfilId de perfiles activos'
+  sql: >-
+    SELECT s.nombre AS subsistema, c.nombre AS clase, m.nombre AS metodo, pm.perfil_id
+    FROM permiso_metodo pm
+    JOIN metodo m ON m.id = pm.metodo_id
+    JOIN clase c ON c.id = m.clase_id
+    JOIN subsistema s ON s.id = c.subsistema_id
+    JOIN perfil p ON p.id = pm.perfil_id
+    WHERE m.activo AND c.activo AND s.activo AND p.activo
+    ORDER BY s.nombre, c.nombre, m.nombre, pm.perfil_id
