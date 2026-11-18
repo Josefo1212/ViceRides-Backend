@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package vicerides.auth.v1;
+
+// Contrato gRPC de auth-service (dueño). Campos en camelCase (Art. 4.1:
+// keepCase). `userId` es el `sub` del JWT (uuid). Solo lectura: los
+// consumidores verifican la firma del access token con la clave pública
+// (GetJwks) y resuelven el contexto del usuario (GetUserContext) sin HTTP
+// entre servicios ni acceso a Neon (Arts. 1.2, 1.3, 3.2, 4.1).
+service AuthService {
+  rpc GetUserContext(GetUserContextRequest) returns (GetUserContextResponse);
+  rpc GetJwks(GetJwksRequest) returns (GetJwksResponse);
+}
+
+message GetUserContextRequest {
+  string userId = 1;            // sub del JWT (uuid)
+}
+
+message Profile {
+  int32 id = 1;                 // perfil.id
+  string name = 2;              // perfil.nombre_perfil
+}
+
+message GetUserContextResponse {
+  bool found = 1;               // false si el usuario no existe
+  string userId = 2;            // eco del solicitado
+  string email = 3;             // persona.email (llave de cruce, Art. 2.2)
+  int32 ciudadId = 4;           // persona.ciudad_id
+  string ciudad = 5;            // ciudad.nombre
+  string entidadFederal = 6;    // entidad_federal.nombre
+  bool active = 7;              // usuario.activo
+  repeated Profile profiles = 8;
+}
+
+message GetJwksRequest {}
+
+message GetJwksResponse {
+  string jwksJson = 1;          // mismo documento que /.well-known/jwks.json
+}
