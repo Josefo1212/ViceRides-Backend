@@ -63,17 +63,31 @@ Navegador/PWA ──HTTPS/WSS──► Cloudflare ──► cloudflared ──�
         ▼ /                ▼ /api/auth/       ▼ /api/viajes/      ▼ /api/delivery/
    frontend-pwa       auth-service       api-viajes           api-delivery
                       HTTP :3001         HTTP/WS :3002        HTTP/WS :3003
-                      gRPC :50051 ◄──gRPC──┴────────────────────┘
-                          │                    │                    │
-                          ▼                    ▼                    ▼
-                    Neon (auth-service)  Neon (api-viajes)     MongoDB Atlas: db_delivery
+                      gRPC :50051
+                         │   ▲                 │                    │
+   Revoke* / Reload*     │   └─ GetUserContext / GetJwks ──────────┘  (viajes y delivery)
+   (solo auth-service)   │
+                         ▼          ResolveAndAuthorizeAction (los tres servicios)
+              ┌──────────────────────────────────────────────┐
+              │ cache-service  (gRPC :50052 · health :3004)  │
+              │ ActionMap · PermissionMethodMap              │
+              │ RevokedTokensSet · RevokedUsersMap           │
+              └───────────────────────┬──────────────────────┘
+                                      │ SELECT RBAC (solo lectura; arranque y reload)
+                                      ▼
+                          Neon: tablas RBAC (dueño auth-service)
+
+   Datos propios:  auth-service ──► Neon (identidad, sesiones, RBAC)
+                   api-viajes   ──► Neon (viajes, flota, zonas, pagos)
+                   api-delivery ──► MongoDB Atlas: db_delivery
 
 etl-worker (Python): lee Neon (solo lectura) + Atlas (solo lectura) ──► Neon DW (esquema en estrella)
 ```
 
-- Gateway ↔ servicios: **HTTP/WS**. Servicio ↔ servicio: **gRPC**. Nginx no traduce protocolos; solo elimina el prefijo (`/api/viajes/execute` → `POST /execute`).
-- `auth-service` carga al arrancar, en RAM, el `ActionMap`, el `PermissionMethodMap` (`"Trips_Trip_requestTrip_2" → true`) y el `RevokedTokensSet` (una sola réplica).
-- Delivery obtiene `email` y `ciudad` del usuario vía gRPC a `auth-service`.
+- Gateway ↔ servicios: **HTTP/WS**. Servicio ↔ servicio: **gRPC**. Nginx no traduce protocolos; solo elimina el prefijo (`/api/viajes/execute` → `POST /execute`). `cache-service` no tiene ruta en el gateway.
+- **`cache-service` es "nuestro Redis".** Al arrancar carga desde Neon (solo lectura) el `ActionMap`, el `PermissionMethodMap` (`"Trips_Trip_requestTrip_2" → true`) y mantiene en RAM el `RevokedTokensSet` (`jti`) y el `RevokedUsersMap` (`userId → since`). Una sola réplica.
+- `auth-service` ya **no guarda mapas ni estado en RAM**: solo escribe en `cache-service` cuando cambia algo (logout, cambio de perfil, administración del RBAC).
+- Delivery obtiene `email` y `ciudad` del usuario vía gRPC a `auth-service` (`GetUserContext`), fuera del camino caliente de cada petición.
 
 ### Qué es una `action`
 
@@ -91,22 +105,45 @@ La tabla `metodo` tiene la columna `action` (`VARCHAR(80) NOT NULL UNIQUE`) que 
 ### Flujo de una petición `POST /execute` (ejemplo en `api-viajes`)
 
 1. **Gateway:** quita el prefijo y reenvía `POST /execute` a `api-viajes:3002`.
-2. **`verifyJwt`:** verifica firma y expiración con la clave pública (JWKS) de `auth-service`, en la CPU del propio servicio. Extrae `{ sub, email, perfiles, jti }`.
-3. **`authRbac`:** llama por gRPC a `auth-service` `ResolveAndAuthorizeAction({ jti, perfilIds, action })`. Este revisa en RAM que el `jti` no esté revocado, traduce la `action` con el `ActionMap` y valida `Subsistema_Clase_metodo_perfilId`. Responde `{ allowed, subsistema, clase, metodo }`. Sin permiso → 403; `auth-service` caído → 503 (falla cerrado). En `auth-service` esta resolución es local, sin gRPC.
+2. **`verifyJwt`:** verifica firma y expiración en la CPU del propio servicio, con las claves públicas que obtuvo de `auth-service` por gRPC (`GetJwks`, al arrancar y ante un `kid` desconocido). Extrae `{ sub, email, perfiles, jti, iat }`.
+3. **`authRbac`:** llama por gRPC a `cache-service` `ResolveAndAuthorizeAction({ jti, userId, iat, perfilIds, action })`. Este revisa en RAM que el `jti` y el usuario no estén revocados, traduce la `action` con el `ActionMap` y valida `Subsistema_Clase_metodo_perfilId`. Responde `{ allowed, subsistema, clase, metodo, reason }`. Revocado → 401; sin permiso → 403; `cache-service` caído → 503 (falla cerrado). **Todos los servicios, incluido `auth-service`, usan este mismo paso.**
 4. **`validate`:** busca el esquema Zod de la `action` en `src/dtos/` y limpia `params` (400 si son inválidos). Sin esquema registrado, la `action` no se ejecuta.
 5. **`Security.executeMethod`:** carga la clase del BO desde `BoMap`/`ClaseCache`, valida nombres (`^[A-Za-z0-9]+$`), bloquea `constructor` y métodos no propios del prototipo, instancia `new Clase(db, userContext)` con `userContext = { usuarioId, email, perfiles, requestId }` (nunca el request de Fastify) y ejecuta el método.
 6. **Respuesta:** `{ ok: true, data }`, o `problem+json` si el BO lanza `ErrorNegocio`.
 
 Las rutas de sesión (`/login`, `/register`, `/refresh`, `/logout`, `/.well-known/jwks.json`) son endpoints HTTP explícitos de `auth-service` (`authRoutes.ts`), porque manejan cookies `HttpOnly` y emisión de JWT.
 
-### Contrato gRPC (`proto/auth.proto`)
+### Quién escribe en `cache-service`
+
+Solo `auth-service`, con una credencial interna en la metadata gRPC (Art. 3.7):
+
+| Evento en `auth-service` | RPC hacia `cache-service` |
+|---|---|
+| `logout` | `RevokeToken({ jti, expiresAt })` (la entrada se purga al expirar el token) |
+| Cambio de perfiles o permisos de un usuario | `RevokeUserTokens({ userId, since })` |
+| Cualquier `action` de administración del RBAC | `ReloadPermissions({})` (construye mapas nuevos y los cambia por referencia de forma atómica) |
+
+Los envíos son *best effort* con reintento. Como red de seguridad, `cache-service` DEBERÍA recargar el RBAC cada `CACHE_REFRESH_SECONDS`.
+
+### Contratos gRPC
+
+**`proto/auth.proto`** (dueño `auth-service`)
 
 | RPC | Quién lo llama | Propósito |
 |---|---|---|
-| `ResolveAndAuthorizeAction({ jti, perfilIds, action })` | api-viajes, api-delivery | Revocación del `jti` + traducción de la `action` + permiso por `Subsistema_Clase_metodo_perfilId`. Responde `{ allowed, subsistema, clase, metodo }` |
-| `GetUserContext({ userId })` | api-delivery, api-viajes | `email`, `ciudad` y perfiles del usuario |
+| `GetUserContext({ userId })` | api-viajes, api-delivery | `email`, `ciudad` y perfiles del usuario |
+| `GetJwks({})` | api-viajes, api-delivery | Claves públicas para verificar el JWT sin HTTP entre servicios |
 
-Se carga en runtime con `@grpc/proto-loader` (`keepCase: true`), con interfaces TypeScript escritas a mano. Los campos del `.proto` van en `camelCase`.
+**`proto/cache.proto`** (dueño `cache-service`)
+
+| RPC | Quién lo llama | Propósito |
+|---|---|---|
+| `ResolveAndAuthorizeAction({ jti, userId, iat, perfilIds, action })` | auth-service, api-viajes, api-delivery | Revocaciones + traducción de la `action` + permiso. Responde `{ allowed, subsistema, clase, metodo, reason }` (`OK`, `REVOKED`, `FORBIDDEN`, `UNKNOWN_ACTION`) |
+| `RevokeToken({ jti, expiresAt })` | solo auth-service | Agrega un `jti` al `RevokedTokensSet` |
+| `RevokeUserTokens({ userId, since })` | solo auth-service | Invalida los tokens del usuario emitidos antes de `since` |
+| `ReloadPermissions({})` | solo auth-service | Recarga el RBAC desde Neon y cambia los mapas de forma atómica |
+
+Se cargan en runtime con `@grpc/proto-loader` (`keepCase: true`), con interfaces TypeScript escritas a mano. Los campos de los `.proto` van en `camelCase`.
 
 ## 4. Stack (propuesto; cámbialo solo con aprobación)
 
@@ -142,6 +179,7 @@ viceRides/
 ├── docker-compose.yml         # orquestación local y red superapp_net
 ├── gateway/                   # Dockerfile + nginx.conf del api-gateway
 ├── docs/adr/                  # ADRs globales
+├── cache-service/             # dueño de proto/cache.proto; mapas RBAC y revocaciones en RAM
 ├── auth-service/              # dueño de proto/auth.proto y de las tablas de identidad/RBAC
 ├── api-viajes/                # dueño de las tablas de viajes
 ├── api-delivery/              # dueño de db_delivery
@@ -157,9 +195,10 @@ auth-service/
 ├── package.json  pnpm-lock.yaml  tsconfig.json
 ├── .env.example
 ├── proto/
-│   └── auth.proto             # dueño en auth-service; copia sincronizada en consumidores
+│   ├── auth.proto             # dueño en auth-service; copia sincronizada en consumidores
+│   └── cache.proto            # dueño en cache-service; copia sincronizada (auth-service la consume)
 ├── scripts/
-│   └── sync-proto.sh          # copia auth.proto hacia api-viajes y api-delivery
+│   └── sync-proto.sh          # trae los .proto ajenos (auth.proto / cache.proto) desde su dueño
 ├── src/
 │   ├── bo/                    # objetos de negocio por Subsistema (espejo de RBAC)
 │   │   └── <Subsistema>/      # Security/ en auth; Trips/, Fleet/, Billing/ en viajes; Delivery/ en delivery
@@ -173,18 +212,49 @@ auth-service/
 │   ├── dtos/                  # esquemas Zod y tipos inferidos, uno por action
 │   ├── errors/
 │   │   └── ErrorNegocio.ts    # errores de dominio tipados → RFC 9457 (problem+json)
-│   ├── grpc/                  # server.ts + handlers (auth) / client.ts (consumidores)
+│   ├── grpc/                  # server.ts + handlers (solo auth: GetUserContext, GetJwks) / cacheClient.ts (todos) / authClient.ts (viajes y delivery)
 │   ├── lib/                   # utilidades transversales sin estado de negocio: logger.ts, problem.ts
-│   ├── middlewares/           # validate.ts (Zod), verifyJwt.ts (JWKS), authRbac.ts
+│   ├── middlewares/           # validate.ts (Zod), verifyJwt.ts (claves vía GetJwks), authRbac.ts (gRPC a cache-service)
 │   ├── routes/
 │   │   ├── authRoutes.ts      # solo en auth: /login /register /refresh /logout /.well-known/jwks.json
 │   │   └── routes.ts          # POST /execute + /healthz + /readyz (todos los servicios)
 │   ├── security/
-│   │   └── Security.ts        # motor de reflexión (BoMap, ClaseCache, executeMethod) y cachés RAM
-│   ├── services/              # JwtService.ts, PasswordService.ts, PermissionKeyService.ts
+│   │   └── Security.ts        # motor de reflexión (BoMap, ClaseCache, executeMethod)
+│   ├── services/              # JwtService.ts, PasswordService.ts (solo auth)
 │   ├── app.ts                 # instancia Fastify, cookies, hooks globales, registro de rutas
-│   └── index.ts               # arranque: carga cachés/BOs → levanta HTTP/WS + gRPC
+│   └── index.ts               # arranque: escanea BOs → levanta HTTP/WS + gRPC y conecta con cache-service
 ├── db/migrations/             # migraciones propias, solo hacia adelante
+├── test/{unit,integration,contract}/
+└── specs/NNN-slug/{spec.md,plan.md,tasks.md,data-model.md,contracts/}
+```
+
+Estructura interna de `cache-service` (no ejecuta `actions`: sin `bo/`, `dtos/`, `security/` ni `POST /execute`):
+
+```
+cache-service/
+├── agent.md                   # específico de este servicio
+├── Dockerfile  .dockerignore
+├── package.json  pnpm-lock.yaml  tsconfig.json
+├── .env.example               # DATABASE_URL, CACHE_ADMIN_TOKEN, CACHE_REFRESH_SECONDS, puertos
+├── proto/
+│   └── cache.proto            # dueño del contrato
+├── src/
+│   ├── cache/
+│   │   ├── CacheStore.ts      # ActionMap, PermissionMethodMap, RevokedTokensSet, RevokedUsersMap; cambio atómico por referencia
+│   │   ├── loader.ts          # lee, valida y tipa queries.yaml
+│   │   └── queries.yaml       # SELECT de subsistema, clase, metodo, perfil, permiso_metodo
+│   ├── config/
+│   │   └── env.ts             # dotenv + validación Zod al arrancar
+│   ├── database/
+│   │   └── Database.ts        # pool pg con SSL (solo lectura)
+│   ├── grpc/                  # server.ts, handlers.ts, internalAuth.ts (credencial de los RPC de escritura)
+│   ├── lib/                   # logger.ts
+│   ├── routes/
+│   │   └── health.ts          # /healthz y /readyz (solo para Docker; sin ruta en el gateway)
+│   ├── services/
+│   │   └── PermissionKeyService.ts   # arma Subsistema_Clase_metodo_perfilId
+│   ├── app.ts
+│   └── index.ts               # arranque: primera carga completa → readyz → gRPC
 ├── test/{unit,integration,contract}/
 └── specs/NNN-slug/{spec.md,plan.md,tasks.md,data-model.md,contracts/}
 ```
@@ -200,9 +270,9 @@ Cada microservicio mantiene su propia carpeta `specs/`; no existe una carpeta
 global de specs de negocio compartida. Las decisiones transversales permanecen
 en `docs/adr/` y la configuración de orquestación en la raíz.
 
-**Contrato gRPC:** `auth-service` publica `proto/auth.proto`; `api-viajes` y `api-delivery` lo copian a su propio `proto/auth.proto` con `scripts/sync-proto.sh`. Nunca se edita la copia.
+**Contratos gRPC:** `auth-service` publica `proto/auth.proto` y `cache-service` publica `proto/cache.proto`. Cada consumidor copia a su propio `proto/` solo los que usa, con `scripts/sync-proto.sh`. Nunca se edita la copia.
 
-**Docker:** `tsc` compila a `dist/`, pero no copia archivos que no son TypeScript. El `Dockerfile` DEBE copiar explícitamente cada `queries.yaml` y `proto/auth.proto` a `dist/`.
+**Docker:** `tsc` compila a `dist/`, pero no copia archivos que no son TypeScript. El `Dockerfile` DEBE copiar explícitamente cada `queries.yaml` y los `.proto` que el servicio use a `dist/`.
 
 ## 6. Convenciones
 
@@ -237,7 +307,7 @@ en `docs/adr/` y la configuración de orquestación en la raíz.
 
 ### Cómo agregar una `action` nueva
 
-1. **Datos (en `auth-service`):** fila en `metodo` con su `action` y permisos en `permiso_metodo`, mediante migración. Requiere aprobación (Art. 9.5).
+1. **Datos (en `auth-service`):** fila en `metodo` con su `action` y permisos en `permiso_metodo`, mediante migración. Requiere aprobación (Art. 9.5). Después de aplicarla, recarga el RBAC (`ReloadPermissions`) o reinicia `cache-service`; sin eso la `action` responde `UNKNOWN_ACTION`.
 2. **DTO:** esquema Zod en `src/dtos/` registrado para esa `action`.
 3. **BO:** método público en `src/bo/<Subsistema>/<Clase>.ts` con la lógica de negocio.
 4. **Query:** sentencia en el `queries.yaml` de ese subsistema (servicios Postgres).
@@ -250,17 +320,21 @@ en `docs/adr/` y la configuración de orquestación en la raíz.
 - Cimientos globales en la raíz: `docker-compose.yml`, `gateway/` y `db/` (`init.sql` + `schema.dbml`, incluyendo `metodo.action`).
 - Las specs de cada servicio se mantienen dentro de ese servicio; la primera spec de negocio será `auth-service/specs/001-auth-schema/`.
 
-**Fase 1 — `auth-service`**
+**Fase 1 — `cache-service`** (va primero: solo depende de la base de datos, y el `/execute` y el `logout` de `auth-service` dependen de él)
+- `030-cache-carga`: configuración, conexión a Neon en solo lectura, `queries.yaml`, `CacheStore` con cambio atómico de mapas, `CACHE_REFRESH_SECONDS`, `/healthz` y `/readyz` (listo tras la primera carga).
+- `031-cache-grpc`: servidor gRPC `:50052` con `ResolveAndAuthorizeAction`, `RevokeToken`, `RevokeUserTokens` y `ReloadPermissions`; credencial interna; rechazo de tokens con `iat` anterior al arranque; pruebas de contrato.
+
+**Fase 2 — `auth-service`**
 - `001-auth-schema`: migraciones de las tablas de identidad y RBAC (entidad_federal, ciudad, persona, usuario, perfil, usuario_perfil, refresh_token, RBAC con `metodo.action`), configuración, health. Parte de `init.sql` como baseline.
 - `002-registro-login`: registro, login con argon2id, bloqueo por intentos fallidos.
-- `003-jwt-refresh`: emisión de JWT, JWKS, rotación de refresh con detección de reutilización, logout.
-- `004-security-engine`: `Security.ts` (BoMap, ClaseCache, `executeMethod`), carga en RAM de `ActionMap`, `PermissionMethodMap` y `RevokedTokensSet`, middlewares y `POST /execute`.
-- `005-rbac-admin`: BO de administración (perfil, subsistema, menu, opcion, clase, metodo con su `action`, permisos y catálogo geográfico) expuestos como `actions`; invalidación de la caché en RAM.
-- `006-grpc-contract`: servidor gRPC `:50051` (`ResolveAndAuthorizeAction`, `GetUserContext`), fallo cerrado, pruebas de contrato.
+- `003-jwt-refresh`: emisión de JWT, JWKS, rotación de refresh con detección de reutilización, logout (notifica `RevokeToken` a `cache-service`).
+- `004-security-engine`: `Security.ts` (BoMap, ClaseCache, `executeMethod`), cliente gRPC de `cache-service`, middlewares (`verifyJwt`, `authRbac`, `validate`) y `POST /execute`.
+- `005-rbac-admin`: BO de administración (perfil, subsistema, menu, opcion, clase, metodo con su `action`, permisos y catálogo geográfico) expuestos como `actions`; notifica `ReloadPermissions` y `RevokeUserTokens` a `cache-service`.
+- `006-grpc-contract`: servidor gRPC `:50051` (`GetUserContext`, `GetJwks`), pruebas de contrato.
 - `007-hardening`: rate limit, auditoría, revisión de seguridad.
 
-**Fase 2 — `api-viajes`**
-- `010-motor-execute`: `Security.ts` local, cliente gRPC, `verifyJwt`, `authRbac`, `POST /execute`, health.
+**Fase 3 — `api-viajes`**
+- `010-motor-execute`: `Security.ts` local, clientes gRPC (`cache-service` y `auth-service`), `verifyJwt`, `authRbac`, `POST /execute`, health.
 - `011-zonas`: zona (`ciudad` y `entidad_federal` son tablas de `auth-service`; `zona` las referencia con FK).
 - `012-flota`: conductores y vehículos.
 - `013-solicitud-viaje`: solicitud, tarifa, máquina de estados, validaciones del esquema.
@@ -268,14 +342,14 @@ en `docs/adr/` y la configuración de orquestación en la raíz.
 - `015-pagos`: pagos con reintentos, idempotencia, multimoneda.
 - `016-calificaciones`.
 
-**Fase 3 — `api-delivery`**
-- `020-base-delivery`: `Security.ts` local, cliente gRPC, MongoDB Atlas, `POST /execute`, colecciones, índices y `schemaVersion`.
+**Fase 4 — `api-delivery`**
+- `020-base-delivery`: `Security.ts` local, clientes gRPC (`cache-service` y `auth-service`), MongoDB Atlas, `POST /execute`, colecciones, índices y `schemaVersion`.
 - `021-comercios-productos`.
 - `022-pedidos`: máquina de estados.
 - `023-repartidores`.
 - `024-tracking-ws`.
 
-**Fase 4 — Analítica:** `etl-worker` y Data Warehouse (fuera de este documento).
+**Fase 5 — Analítica:** `etl-worker` y Data Warehouse (fuera de este documento).
 
 ## 8. Definition of Done (por spec)
 
@@ -284,9 +358,9 @@ en `docs/adr/` y la configuración de orquestación en la raíz.
 - [ ] *Constitution Check* del plan confirmado.
 - [ ] Cada `action` nueva tiene fila en `metodo`, esquema Zod en `dtos/`, método en su BO y prueba.
 - [ ] Las queries de `queries.yaml` se validan contra una base real (Art. 6.5).
-- [ ] Pruebas de contrato gRPC en verde si la spec toca `proto/auth.proto`.
+- [ ] Pruebas de contrato gRPC en verde si la spec toca `proto/auth.proto` o `proto/cache.proto`.
 - [ ] Migraciones aplican en una base limpia y son solo hacia adelante.
-- [ ] La imagen Docker construye, copia `queries.yaml` y `proto/auth.proto` a `dist/`, y arranca.
+- [ ] La imagen Docker construye, copia `queries.yaml` y los `.proto` que usa a `dist/`, y arranca.
 - [ ] `/healthz` y `/readyz` funcionan.
 - [ ] `.env.example` y documentación de `actions` actualizados.
 - [ ] *Impacto en DW* documentado.
@@ -302,7 +376,7 @@ pnpm run build                # tsc → dist/ (más copia de queries.yaml y prot
 pnpm run test                 # unitarias
 pnpm run test:integration     # contra la BD de desarrollo (Neon), sin contenedores
 pnpm run lint && pnpm run typecheck
-pnpm run proto:sync           # consumidores: copia auth.proto desde auth-service
+pnpm run proto:sync           # consumidores: copia auth.proto / cache.proto desde su dueño
 pnpm run db:migrate           # servicios con Postgres
 docker build -t viceRides/auth-service .
 
@@ -317,7 +391,7 @@ docker compose up --build
 - Escribe toda función como **flecha** y usa sintaxis **moderna, estándar y sin
   relleno** (ver §6, *Estilo de código*). Los métodos de clase son la excepción.
 - Prefiere soluciones simples y pequeñas. No agregues dependencias, servicios o capas sin que el plan lo pida.
-- Pide confirmación antes de cambiar `proto/auth.proto`, un esquema de base de datos o el catálogo de `actions`.
+- Pide confirmación antes de cambiar `proto/auth.proto`, `proto/cache.proto`, un esquema de base de datos o el catálogo de `actions`.
 - Explica brevemente las decisiones con *trade-offs* cuando hay más de una opción razonable.
 - Registra avances y decisiones en `bitacora.md`.
 
@@ -328,6 +402,7 @@ docker compose up --build
 - Hagas escrituras en tablas o bases que no sean del servicio.
 - Añadas comunicación HTTP entre microservicios, Redis, o servicios nuevos sin enmienda.
 - Uses un ORM ni concatenes SQL.
+- Guardes mapas de permisos o revocaciones en la RAM de un servicio que no sea `cache-service`, ni invoques `RevokeToken`, `RevokeUserTokens` o `ReloadPermissions` desde un servicio que no sea `auth-service`.
 - Pases el `request`/`reply` de Fastify a un BO, ni ejecutes por reflexión un nombre de subsistema, clase o método que no venga del `ActionMap`.
 - Marques una tarea como terminada sin pruebas pasando.
 
@@ -335,4 +410,4 @@ docker compose up --build
 
 ## 11. Primer paso sugerido
 
-Crea `auth-service/specs/001-auth-schema/spec.md` siguiendo la plantilla de la sección 2 y espera aprobación antes de generar el plan. La infraestructura global permanece en la raíz y no se convierte en un microservicio.
+Crea `cache-service/specs/030-cache-carga/spec.md` siguiendo la plantilla de la sección 2 y espera aprobación antes de generar el plan. La infraestructura global permanece en la raíz y no se convierte en un microservicio.

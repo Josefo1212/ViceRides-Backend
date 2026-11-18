@@ -132,3 +132,43 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   - Pruebas: unitarias `jwt`, `revoked-tokens` y ampliaciones de `config`/`problem`/`loader`; integración `sesion` (AC-001…AC-012) con limpieza en `afterAll` que ahora borra también `refresh_token` (FK a `usuario`) en `support/auth-fixtures.ts`.
 - **Verificación:** `pnpm run lint`, `pnpm run typecheck` y `pnpm run format` sin advertencias; **42/42** unitarias y **28/28** de integración (Neon) en verde; build + humo del `dist/` (`/healthz` 200, `/.well-known/jwks.json` 200 con `kty,crv,kid,alg,use,x` y sin `d`, `/login` inexistente → 401 `AUTH_INVALID_CREDENTIALS`); BD de desarrollo devuelta a su estado (0 filas de prueba).
 - **Estado:** spec 003 **implementada y verificada**. Siguiente: **004-security-engine** (motor de reflexión, middlewares `verifyJwt`/`authRbac`, `POST /execute`).
+
+## 2026-11-17 — Spec, plan y tasks de 004 (compuertas de Spec/Plan/Tasks)
+
+- **`auth-service/specs/004-security-engine/{spec.md,plan.md,data-model.md,tasks.md}` creados y aprobados** por el responsable (compuertas de Spec, Plan y Tasks).
+- **Alcance:** el camino de ejecución `POST /execute` con `{ action, params }`: motor de reflexión (`refreshBo`/`BoMap`/`ClaseCache`/`executeMethod`), cachés en RAM cargadas de la BD (`ActionMap`, `PermissionMethodMap`), middlewares `verifyJwt` → `authRbac` → `validate`, y la ruta `POST /execute` (Art. 3.3, 4.2, 4.5).
+- **Decisiones aprobadas (4 preguntas cerradas):**
+  1. **Se siembra una `action` real** `GET_MY_PROFILE` → `Security.Perfil.miPerfil` con migración y permisos para los cuatro perfiles (el catálogo completo es de `005`); aprobación explícita Art. 9.5.
+  2. `action` **desconocida → `403 FORBIDDEN`** (deny by default, no revela el catálogo).
+  3. `action` **sin esquema Zod → `500 INTERNAL_ERROR`** en runtime, con **aviso por log** en el arranque (no se aborta).
+  4. `x-request-id` entrante **se adopta** tal cual; si falta, `randomUUID()`.
+- **Diseño:** `UserContext` se mueve a `src/lib/context.ts` (transversal, para que los BO reflejables no importen `security/`); `buildApp` sigue **síncrono** y `index.ts` ejecuta `refreshBo()` + `loadCaches()` antes de `listen`; el motor se **inyecta** en `buildApp` (como `revoked` en 003) para las pruebas.
+- **Fuera de alcance:** CRUD RBAC e invalidación de caché (`005`), gRPC/`proto/auth.proto` (`006`), rate limit (`007`).
+- **Estado:** compuertas cerradas; implementación iniciada con un commit por tarea.
+
+## 2026-11-17 — Implementación de 004 (motor de reflexión, RBAC y `POST /execute`)
+
+- **`tasks.md` de 004 aprobado** por el responsable; un commit por tarea T-001…T-009 (T-010/T-011 son verificación, sin commit).
+- **Implementación (T-001…T-009):**
+  - `src/lib/context.ts`: `UserContext` transversal (movido desde `security/Security.ts`, que lo re-exporta).
+  - `src/errors/ErrorNegocio.ts` + `src/lib/problem.ts`: `AUTH_TOKEN_INVALID` (401, `tokenInvalid()`) y `forbidden()` (403).
+  - `src/bo/Security/queries.yaml`: `CargarActionMap` y `CargarPermissionMethodMap` (solo filas activas, sin parámetros).
+  - `src/security/Security.ts`: motor `createSecurity({ db, queries, boRoot? })` con `refreshBo()` (escaneo recursivo PascalCase de `bo/`, excluye `loader.ts`/`lockout.ts`), `loadCaches()`, `resolveAction`, `isAllowed` (deny by default), `executeMethod` (guardas `^[A-Za-z0-9]+$`, bloqueo de `constructor`, `hasOwnProperty` del prototipo, `import()` dinámico solo desde `BoMap`, `ClaseCache`, `new Clase(db, userContext)`) y `permissionKey`; ampliación de módulo de Fastify (`security`, `userContext`, `actionDescriptor`).
+  - `src/middlewares/{verifyJwt,authRbac,validate}.ts`: verificación **local** de firma/expiración + `jti` revocado (401); resolución y autorización por `ActionMap`/`PermissionMethodMap` (403, deny by default); validación de `params` con el esquema Zod de la `action` (400; sin esquema 500).
+  - `src/dtos/actions.ts`: registro `action → esquema Zod` (`GET_MY_PROFILE: z.strictObject({})`) con `schemaFor`.
+  - `src/bo/Security/Perfil.ts`: primer BO **reflejable** `(db, userContext)` con `miPerfil()` en el prototipo; catálogo cargado una vez al importar el módulo.
+  - `db/migrations/001_security_actions.sql`: migración **idempotente y autosuficiente** (subsistema `Security`, los cuatro perfiles, clase `Perfil`, método `miPerfil`/`GET_MY_PROFILE` y `permiso_metodo` para los cuatro perfiles). Aplicada a la BD de desarrollo con `pnpm run db:migrate` (aprobada, Art. 9.5); es la primera migración del servicio.
+  - `src/routes/routes.ts`: `POST /execute` con `preHandler: [verifyJwt, authRbac, validate]` y respuesta `200 { ok, data }`; `src/app.ts` decora `security`, adopta `x-request-id` en `genReqId` y pasa las dependencias; `src/index.ts` ejecuta `refreshBo()` + `loadCaches()` antes de `listen` y avisa por log de las `action` sin esquema.
+  - Pruebas: unitarias `security` (motor, fixture en `test/unit/fixtures/bo/`) y `actions`, más ampliaciones de `problem`/`loader`; integración `execute` (AC-003…AC-014) con datos temporales propios (perfil sin permiso, `metodo` sin esquema) y limpieza en `afterAll`.
+- **Verificación:** `pnpm run lint`, `pnpm run typecheck` y `pnpm run format` sin advertencias; **53/53** unitarias y **40/40** de integración (Neon) en verde; build + humo del `dist/` (`BoMap` con las tres clases, `ActionMap` con `GET_MY_PROFILE`, `/healthz` 200, `/readyz` 200, `/execute` sin token → 401 `AUTH_TOKEN_INVALID`); BD de desarrollo con el catálogo RBAC (1 subsistema, 4 perfiles, 1 clase, 1 método, 4 permisos) y **sin filas de prueba**.
+- **Estado:** spec 004 **implementada y verificada**. Siguiente: **005-rbac-admin** (CRUD de administración e invalidación de caché).
+
+## 2026-11-18 — Enmienda v4.0.0 (`cache-service`) y spec 030 (compuerta de Spec)
+
+- **`constitucion.md` enmendado a v4.0.0** (aprobado, Art. X): se añade `cache-service` como **único** almacén en RAM del proyecto (Arts. 1.1, 1.3, 1.4, 3.2, 3.3, 3.7, 4.1, 5.2, 9.6); `auth-service` queda **sin estado** y puede escalar; se añade `proto/cache.proto` y `GetJwks` por gRPC; `cache-service` pasa a ser el primero en el orden de implementación (Art. 9.6).
+- **`docs/adr/ADR-0003-cache-service.md` aceptado:** contexto (separar identidad de autorización), decisión, alternativas (Redis externo, caché local, *snapshot*) y consecuencias (un servicio más en el camino caliente, revocaciones solo en RAM).
+- **`agent.md` actualizado:** arquitectura (`cache-service` como "el Redis propio"), estructura interna de `cache-service`, roadmap (`030-cache-carga`, `031-cache-grpc`; `cache-service` primero), contratos gRPC separados (`auth.proto`/`cache.proto`), `proto:sync` y reglas de conducta (nada de mapas/revocaciones fuera de `cache-service`).
+- **Spec `cache-service/specs/030-cache-carga/spec.md` creada y aprobada** (compuerta de Spec): cimientos de `cache-service` — proyecto autónomo, configuración Zod, conexión a Neon en **solo lectura** (sin migraciones ni carpeta `db/`), `src/cache/{queries.yaml,loader.ts}`, `CacheStore` con **cambio atómico por referencia** (`ActionMap`, `PermissionMethodMap`, `RevokedTokensSet`, `RevokedUsersMap`), recarga periódica (`CACHE_REFRESH_SECONDS`, 300 s) y `/healthz`/`/readyz` en `:3004`.
+- **Decisiones aprobadas (3 preguntas cerradas):** (1) si la **primera carga** falla, el proceso **falla rápido** (exit ≠ 0, no arranca `not ready`); (2) el `CacheStore` de `030` incluye los **cuatro mapas** (las revocaciones sin superficie externa hasta `031`); (3) **Docker diferido** en `030`.
+- **Estado transitorio:** `auth-service` (004) todavía conserva sus mapas en RAM y su `RevokedTokensSet`; el refactor para consumir `cache-service` por gRPC (Art. 1.4, incluido `logout` → `RevokeToken`) es una **spec posterior de `auth-service`** y queda fuera de `030`.
+- **Estado:** compuerta de Spec cerrada. Siguiente: **plan de `030-cache-carga`** (compuerta de Plan).
