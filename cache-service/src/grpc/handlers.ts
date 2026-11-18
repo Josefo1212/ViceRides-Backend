@@ -22,7 +22,9 @@ export interface HandlerDeps {
   readonly logger: Logger;
 }
 
-export interface CacheHandlers {
+// Tipo (no interfaz) para que sea asignable a la firma con índice de
+// `grpc.UntypedServiceImplementation` al registrarlo con `server.addService`.
+export type CacheHandlers = {
   ResolveAndAuthorizeAction: grpc.handleUnaryCall<
     ResolveAndAuthorizeActionRequest,
     ResolveAndAuthorizeActionResponse
@@ -30,7 +32,7 @@ export interface CacheHandlers {
   RevokeToken: grpc.handleUnaryCall<RevokeTokenRequest, Ack>;
   RevokeUserTokens: grpc.handleUnaryCall<RevokeUserTokensRequest, Ack>;
   ReloadPermissions: grpc.handleUnaryCall<ReloadPermissionsRequest, ReloadPermissionsResponse>;
-}
+};
 
 const REASON_TO_PROTO: Record<AuthorizationReason, Reason> = {
   OK: Reason.OK,

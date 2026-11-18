@@ -4,6 +4,7 @@ import { CacheStore } from './cache/CacheStore.js';
 import { buildSnapshot, loadQueryCatalog } from './cache/loader.js';
 import { ConfigError, loadConfig, type Config } from './config/env.js';
 import { Database } from './database/Database.js';
+import { createGrpcServer, type GrpcServer } from './grpc/server.js';
 import { createLogger } from './lib/logger.js';
 import { createCacheRefresher, type CacheRefresher } from './services/CacheRefresher.js';
 
@@ -49,10 +50,22 @@ const bootstrap = async (): Promise<void> => {
   });
   refresher.start();
 
+  const grpcServer: GrpcServer = createGrpcServer({
+    host: config.HOST,
+    port: config.GRPC_PORT,
+    store,
+    refresher,
+    adminToken: config.CACHE_ADMIN_TOKEN,
+    logger,
+    // Reflection solo fuera de producción (Q1): introspección útil en dev/test.
+    enableReflection: config.NODE_ENV !== 'production',
+  });
+
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     logger.info({ signal }, 'apagando servicio');
     try {
       refresher.stop();
+      await grpcServer.stop();
       await app.close();
       await db.close();
       process.exit(0);
@@ -65,11 +78,16 @@ const bootstrap = async (): Promise<void> => {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
+  // gRPC primero (canal interno) y luego HTTP (salud). Si cualquiera falla, se
+  // cierra lo ya arrancado y se sale con código ≠ 0 (NFR-003).
   try {
+    const port = await grpcServer.start();
+    logger.info({ port }, 'gRPC listo');
     const address = await app.listen({ host: config.HOST, port: config.PORT });
     logger.info({ address }, 'cache-service escuchando');
   } catch (error) {
     logger.error({ err: error }, 'no se pudo iniciar el servidor');
+    await grpcServer.stop().catch(() => undefined);
     await db.close();
     process.exit(1);
   }
