@@ -142,3 +142,91 @@ ListarAcciones:
     WHERE ($1::text IS NULL OR s.nombre = $1)
       AND ($2::text IS NULL OR c.nombre = $2)
     ORDER BY s.nombre, c.nombre, m.nombre
+
+ListarPerfilesAdmin:
+  description: 'Perfiles con su uso (usuarios totales y activos)'
+  params: []
+  sql: >-
+    SELECT p.id, p.nombre_perfil, p.descripcion, p.activo,
+           count(up.usuario_id)::int AS usuarios,
+           count(up.usuario_id) FILTER (WHERE u.activo)::int AS usuarios_activos
+    FROM perfil p
+    LEFT JOIN usuario_perfil up ON up.perfil_id = p.id
+    LEFT JOIN usuario u ON u.id = up.usuario_id
+    GROUP BY p.id, p.nombre_perfil, p.descripcion, p.activo
+    ORDER BY p.nombre_perfil
+
+ObtenerPerfilPorId:
+  description: 'Perfil por id'
+  params: [profileId]
+  sql: >-
+    SELECT id, nombre_perfil, descripcion, activo
+    FROM perfil
+    WHERE id = $1
+    LIMIT 1
+
+ObtenerPerfilPorNombre:
+  description: 'Id de un perfil por nombre sin distinguir mayúsculas'
+  params: [nombrePerfil]
+  sql: >-
+    SELECT id
+    FROM perfil
+    WHERE lower(nombre_perfil) = lower($1)
+    LIMIT 1
+
+ObtenerPerfilPorNombreExcepto:
+  description: 'Id de otro perfil con el mismo nombre (edición)'
+  params: [nombrePerfil, profileId]
+  sql: >-
+    SELECT id
+    FROM perfil
+    WHERE lower(nombre_perfil) = lower($1) AND id <> $2
+    LIMIT 1
+
+InsertarPerfil:
+  description: 'Alta de un perfil'
+  params: [nombrePerfil, descripcion]
+  sql: >-
+    INSERT INTO perfil (nombre_perfil, descripcion)
+    VALUES ($1, $2)
+    RETURNING id, nombre_perfil, descripcion, activo
+
+ActualizarPerfil:
+  description: 'Actualiza el nombre y la descripción de un perfil'
+  params: [nombrePerfil, descripcion, profileId]
+  sql: >-
+    UPDATE perfil
+    SET nombre_perfil = $1, descripcion = $2
+    WHERE id = $3
+    RETURNING id, nombre_perfil, descripcion, activo
+
+ActualizarPerfilActivo:
+  description: 'Activa o desactiva un perfil'
+  params: [active, profileId]
+  sql: >-
+    UPDATE perfil
+    SET activo = $1
+    WHERE id = $2
+    RETURNING id, nombre_perfil, descripcion, activo
+
+InsertarPermisosBasePerfil:
+  description: 'Concede a un perfil los permisos base indicados (PERMISOS_BASE)'
+  params: [perfilId, acciones]
+  sql: >-
+    INSERT INTO permiso_metodo (perfil_id, metodo_id)
+    SELECT $1, m.id
+    FROM metodo m
+    WHERE m.action = ANY($2::text[])
+    ON CONFLICT (perfil_id, metodo_id) DO NOTHING
+    RETURNING metodo_id
+
+InsertarPermisosDesdePlantilla:
+  description: 'Clona en un perfil los permisos de un perfil plantilla'
+  params: [perfilDestino, perfilPlantilla]
+  sql: >-
+    INSERT INTO permiso_metodo (perfil_id, metodo_id)
+    SELECT $1, pm.metodo_id
+    FROM permiso_metodo pm
+    WHERE pm.perfil_id = $2
+    ON CONFLICT (perfil_id, metodo_id) DO NOTHING
+    RETURNING metodo_id
