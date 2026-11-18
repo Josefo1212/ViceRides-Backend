@@ -34,6 +34,7 @@ const bootstrap = async (): Promise<void> => {
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     logger.info({ signal }, 'apagando servicio');
     try {
+      await app.grpcServer.stop();
       await app.close();
       app.cache.close();
       await db.close();
@@ -46,6 +47,17 @@ const bootstrap = async (): Promise<void> => {
 
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
+
+  try {
+    const grpcPort = await app.grpcServer.start();
+    logger.info({ port: grpcPort }, 'servidor gRPC listo');
+  } catch (error) {
+    logger.error({ err: error }, 'no se pudo iniciar el servidor gRPC');
+    await app.close();
+    app.cache.close();
+    await db.close();
+    process.exit(1);
+  }
 
   try {
     const address = await app.listen({ host: config.HOST, port: config.PORT });

@@ -3,11 +3,13 @@ import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
 import Fastify from 'fastify';
 import { loadQueryCatalog } from './bo/Session/loader.js';
+import { Usuario } from './bo/Session/Usuario.js';
 import type { Config } from './config/env.js';
 import type { Database } from './database/Database.js';
 import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
 import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
+import { createGrpcServer } from './grpc/server.js';
 import { setInvalidationPort, type InvalidationPort } from './lib/invalidation.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
@@ -95,6 +97,27 @@ export const buildApp = (options: AppOptions) => {
     });
   app.decorate('security', security);
   app.decorate('cache', cache);
+
+  // Servidor gRPC de identidad (007): contexto del usuario y JWKS por la red
+  // interna, sin HTTP entre servicios. Se apoya en el mismo `jwt` y en un BO
+  // `Usuario` del *composition root*; las pruebas pueden usar uno directo.
+  const usuarioGrpc = new Usuario(options.db, {
+    password,
+    lockout: {
+      maxIntentos: options.config.AUTH_MAX_INTENTOS,
+      minutosBloqueo: options.config.AUTH_BLOQUEO_MINUTOS,
+    },
+    queries,
+  });
+  const grpcServer = createGrpcServer({
+    host: options.config.HOST,
+    port: options.config.GRPC_PORT,
+    jwt,
+    usuario: usuarioGrpc,
+    logger: options.logger,
+    enableReflection: options.config.NODE_ENV !== 'production',
+  });
+  app.decorate('grpcServer', grpcServer);
 
   // Puerto de invalidación (spec 006): los BO piden recargar permisos o revocar
   // los tokens de un usuario; el adaptador lo traduce al `CacheClient` con

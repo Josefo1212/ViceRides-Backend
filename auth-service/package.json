@@ -38,6 +38,7 @@
     "@fastify/cookie": "^11.1.5",
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
+    "@grpc/reflection": "^1.0.4",
     "argon2": "^0.45.2",
     "dotenv": "^18.0.10",
     "fastify": "^5.12.8",
