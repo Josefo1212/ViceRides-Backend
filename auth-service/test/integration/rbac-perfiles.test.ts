@@ -106,6 +106,7 @@ describe('Security.Perfil — administración (integración)', () => {
     expect([...basePermissions].sort()).toEqual([
       'ACTIVATE_MY_PROFILE',
       'DEACTIVATE_MY_PROFILE',
+      'GET_MY_MENU',
       'GET_MY_PROFILE',
     ]);
 
@@ -118,6 +119,7 @@ describe('Security.Perfil — administración (integración)', () => {
     expect(permisos.rows.map((r) => r.action)).toEqual([
       'ACTIVATE_MY_PROFILE',
       'DEACTIVATE_MY_PROFILE',
+      'GET_MY_MENU',
       'GET_MY_PROFILE',
     ]);
     expect(reloads).toBe(1);
@@ -146,6 +148,7 @@ describe('Security.Perfil — administración (integración)', () => {
     expect(permisos.rows.map((r) => r.action)).toEqual([
       'ACTIVATE_MY_PROFILE',
       'DEACTIVATE_MY_PROFILE',
+      'GET_MY_MENU',
       'GET_MY_PROFILE',
       'LIST_PROFILES',
     ]);
