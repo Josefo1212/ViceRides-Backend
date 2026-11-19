@@ -146,4 +146,43 @@ describe('config/env', () => {
     expect(() => loadConfig({ ...validEnv, GRPC_PORT: '0' })).toThrowError(/GRPC_PORT/);
     expect(() => loadConfig({ ...validEnv, GRPC_PORT: 'no-numero' })).toThrowError(/GRPC_PORT/);
   });
+
+  it('AC-008: aplica los defaults de endurecimiento HTTP', () => {
+    const config = loadConfig(validEnv);
+    expect(config.HTTP_BODY_LIMIT_BYTES).toBe(65_536);
+    expect(config.HTTP_REQUEST_TIMEOUT_MS).toBe(30_000);
+    expect(config.HTTP_CONNECTION_TIMEOUT_MS).toBe(60_000);
+    expect(config.HTTP_KEEPALIVE_TIMEOUT_MS).toBe(72_000);
+    expect(config.HTTP_MAX_PARAM_LENGTH).toBe(100);
+    expect(config.HTTP_TRUST_PROXY).toBe(true);
+  });
+
+  it('AC-008: coacciona los overrides y HTTP_TRUST_PROXY=false', () => {
+    const config = loadConfig({
+      ...validEnv,
+      HTTP_BODY_LIMIT_BYTES: '1024',
+      HTTP_TRUST_PROXY: 'false',
+    });
+    expect(config.HTTP_BODY_LIMIT_BYTES).toBe(1024);
+    expect(config.HTTP_TRUST_PROXY).toBe(false);
+  });
+
+  it('AC-008: rechaza un límite HTTP inválido y nombra la variable sin exponer el valor', () => {
+    expect(() => loadConfig({ ...validEnv, HTTP_BODY_LIMIT_BYTES: '0' })).toThrowError(
+      /HTTP_BODY_LIMIT_BYTES/,
+    );
+    expect(() => loadConfig({ ...validEnv, HTTP_REQUEST_TIMEOUT_MS: '0' })).toThrowError(
+      /HTTP_REQUEST_TIMEOUT_MS/,
+    );
+    expect(() => loadConfig({ ...validEnv, HTTP_TRUST_PROXY: 'quizas' })).toThrowError(
+      /HTTP_TRUST_PROXY/,
+    );
+
+    const valorInvalido = 'un-valor-invalido-que-no-debe-filtrarse';
+    try {
+      loadConfig({ ...validEnv, HTTP_REQUEST_TIMEOUT_MS: valorInvalido });
+    } catch (error) {
+      expect((error as Error).message).not.toContain(valorInvalido);
+    }
+  });
 });

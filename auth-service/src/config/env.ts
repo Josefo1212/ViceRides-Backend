@@ -70,6 +70,19 @@ const envSchema = z.object({
   // Credencial interna de las escrituras; OBLIGATORIA y nunca en el repositorio.
   CACHE_ADMIN_TOKEN: z.string().trim().min(1),
   CACHE_GRPC_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
+
+  // --- 008: endurecimiento HTTP (FR-009, FR-010) ---
+  // Límites y timeouts explícitos, configurables por entorno (Art. 3.5).
+  HTTP_BODY_LIMIT_BYTES: z.coerce.number().int().positive().default(65_536),
+  HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  HTTP_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  HTTP_KEEPALIVE_TIMEOUT_MS: z.coerce.number().int().positive().default(72_000),
+  HTTP_MAX_PARAM_LENGTH: z.coerce.number().int().positive().default(100),
+  // El gateway va delante (Art. 1.2): por defecto se confía en X-Forwarded-For (Q5).
+  HTTP_TRUST_PROXY: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
 });
 
 /** Configuración tipada del servicio (inmutable una vez validada). */
