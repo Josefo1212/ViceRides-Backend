@@ -5,7 +5,11 @@ import { buildApp } from '../../src/app.js';
 import type { Usuario } from '../../src/bo/Session/Usuario.js';
 import { loadConfig } from '../../src/config/env.js';
 import { Database } from '../../src/database/Database.js';
-import { loadAuthProto, type GetUserContextResponse } from '../../src/grpc/authProto.js';
+import {
+  loadAuthProto,
+  type GetPersonasContextResponse,
+  type GetUserContextResponse,
+} from '../../src/grpc/authProto.js';
 import { createGrpcServer } from '../../src/grpc/server.js';
 import { createLogger } from '../../src/lib/logger.js';
 import type { JwtService } from '../../src/services/JwtService.js';
@@ -89,8 +93,8 @@ describe('grpc/GetUserContext (integración contra Neon)', () => {
     await db.close();
   });
 
-  /** Registra un usuario por el flujo HTTP real y devuelve su id y email. */
-  const registrar = async (): Promise<{ userId: string; email: string }> => {
+  /** Registra un usuario por el flujo HTTP real y devuelve su id, email y persona. */
+  const registrar = async (): Promise<{ userId: string; email: string; personaId: string }> => {
     const email = `grpc-${randomUUID()}@example.com`;
     emails.push(email);
     const response = await app.inject({
@@ -108,11 +112,16 @@ describe('grpc/GetUserContext (integración contra Neon)', () => {
       },
     });
     expect(response.statusCode).toBe(201);
-    return { userId: response.json().data.userId as string, email };
+    const userId = response.json().data.userId as string;
+    const persona = await db.query<{ persona_id: string }>(
+      'SELECT persona_id FROM usuario WHERE id = $1',
+      [userId],
+    );
+    return { userId, email, personaId: persona.rows[0]!.persona_id };
   };
 
-  it('AC-003: devuelve el contexto real del usuario (email, ciudad y perfiles)', async () => {
-    const { userId, email } = await registrar();
+  it('AC-003: devuelve el contexto real del usuario (email, ciudad, perfiles y persona)', async () => {
+    const { userId, email, personaId } = await registrar();
 
     const geografia = await db.query<{ ciudad: string; entidad_federal: string }>(
       `SELECT c.nombre AS ciudad, ef.nombre AS entidad_federal
@@ -130,8 +139,44 @@ describe('grpc/GetUserContext (integración contra Neon)', () => {
       ciudad: geografia.rows[0]?.ciudad,
       entidadFederal: geografia.rows[0]?.entidad_federal,
       active: true,
+      personaId,
+      fullName: 'Ana Pérez',
     });
     expect(response.profiles.map((perfil) => perfil.name)).toContain('Pasajero');
+  });
+
+  it('AC-019: GetPersonasContext resuelve un lote real e informa los ausentes', async () => {
+    const uno = await registrar();
+    const dos = await registrar();
+    const ausente = randomUUID();
+
+    const response = await call<GetPersonasContextResponse>('GetPersonasContext', {
+      personaIds: [uno.personaId, dos.personaId, ausente],
+    });
+
+    expect(response.personas).toHaveLength(3);
+    const porId = new Map(response.personas.map((persona) => [persona.personaId, persona]));
+    expect(porId.get(uno.personaId)).toMatchObject({
+      found: true,
+      userId: uno.userId,
+      email: uno.email,
+      fullName: 'Ana Pérez',
+      active: true,
+    });
+    expect(porId.get(dos.personaId)).toMatchObject({
+      found: true,
+      userId: dos.userId,
+      email: dos.email,
+      fullName: 'Ana Pérez',
+      active: true,
+    });
+    expect(porId.get(ausente)).toMatchObject({
+      found: false,
+      userId: '',
+      email: '',
+      fullName: '',
+      active: false,
+    });
   });
 
   it('AC-004: un userId inexistente → found=false (sin error de transporte)', async () => {
