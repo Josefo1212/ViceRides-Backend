@@ -1,0 +1,34 @@
+# Catálogo de sentencias SQL parametrizadas del subsistema Auditoria.
+#
+# Append-only (spec 008): una única sentencia INSERT. Nunca UPDATE ni DELETE
+# (Art. 2.4). La escribe solo el BO `Auditoria.Evento`.
+#
+# Formato:
+#   NOMBRE_DE_QUERY:
+#     description: "para qué sirve"        # opcional
+#     params: [nombre1, nombre2]           # en el orden de $1..$n
+#     sql: "INSERT ... VALUES ($1, ...)"
+#
+# Nunca se concatena SQL: siempre parámetros por nombre (Art. 2.5). El loader
+# valida al arrancar que el `$n` más alto coincide con `params.length`.
+
+InsertarEvento:
+  description: 'Persiste un evento de auditoría (append-only, única sentencia)'
+  params:
+    [
+      evento,
+      resultado,
+      usuarioId,
+      actorHash,
+      accion,
+      motivo,
+      objetivoUsuarioId,
+      objetivoPerfilId,
+      ip,
+      requestId,
+    ]
+  sql: >-
+    INSERT INTO auditoria
+      (evento, resultado, usuario_id, actor_hash, accion, motivo,
+       objetivo_usuario_id, objetivo_perfil_id, ip, request_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
