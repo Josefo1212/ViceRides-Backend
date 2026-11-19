@@ -265,3 +265,22 @@ ContarOtrosSuperusuariosActivos:
     JOIN perfil p ON p.id = up.perfil_id AND p.nombre_perfil = 'Superusuario'
     JOIN usuario u ON u.id = up.usuario_id AND u.activo
     WHERE up.usuario_id <> $1
+
+ObtenerMenuPerfiles:
+  description: 'Opciones de menú activas de los perfiles indicados (spec 009)'
+  params: [perfilIds]
+  sql: >-
+    SELECT id, nombre, ruta_frontend, descripcion, subsistema, menu, icono
+    FROM (
+      SELECT DISTINCT
+             o.id, o.nombre, o.ruta_frontend, o.descripcion,
+             s.nombre AS subsistema,
+             m.nombre AS menu, m.icono,
+             m.orden AS menu_orden, o.orden AS opcion_orden
+      FROM permiso_opcion po
+      JOIN opcion o     ON o.id = po.opcion_id AND o.activo
+      JOIN subsistema s ON s.id = o.subsistema_id AND s.activo
+      LEFT JOIN menu m  ON m.id = o.menu_id AND m.activo
+      WHERE po.perfil_id = ANY($1::int[])
+    ) AS opciones
+    ORDER BY subsistema, menu_orden, opcion_orden, nombre
