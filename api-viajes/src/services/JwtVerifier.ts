@@ -2,7 +2,7 @@ import { createLocalJWKSet, decodeProtectedHeader, jwtVerify, type JSONWebKeySet
 // Trae `fastify` al programa para ampliar su módulo (Art. 3.2).
 import type {} from 'fastify';
 import type { AuthClient } from '../grpc/AuthClient.js';
-import type { AccessClaims } from '../lib/context.js';
+import type { TokenClaims } from '../lib/context.js';
 
 /**
  * Verificador local del access token (Art. 3.2).
@@ -18,7 +18,7 @@ export interface JwtVerifier {
   /** `true` si hay JWKS cargado (`/readyz`, FR-014). */
   readonly ready: boolean;
   /** Verifica localmente; refresca ante `kid` desconocido. Lanza si es inválido. */
-  verify(token: string): Promise<AccessClaims>;
+  verify(token: string): Promise<TokenClaims>;
 }
 
 export interface JwtVerifierDeps {
@@ -64,17 +64,17 @@ export const createJwtVerifier = (deps: JwtVerifierDeps): JwtVerifier => {
     return loading;
   };
 
-  const verifyOnce = async (token: string): Promise<AccessClaims> => {
+  const verifyOnce = async (token: string): Promise<TokenClaims> => {
     if (jwks === undefined) throw new Error('JWKS no cargado');
     const { payload } = await jwtVerify(token, jwks, {
       algorithms: [deps.alg],
       issuer: deps.issuer,
       audience: deps.audience,
     });
-    return payload as unknown as AccessClaims;
+    return payload as unknown as TokenClaims;
   };
 
-  const verify = async (token: string): Promise<AccessClaims> => {
+  const verify = async (token: string): Promise<TokenClaims> => {
     if (jwks === undefined) throw new Error('JWKS no cargado');
     try {
       return await verifyOnce(token);

@@ -23,3 +23,18 @@ export interface AccessClaims {
   /** Claim `iat` en segundos Unix. */
   readonly iat: number;
 }
+
+/**
+ * Claims del access token verificado (Art. 3.2). Es lo que devuelve el
+ * `JwtVerifier`; `verifyJwt` lo traduce a `UserContext` + `AccessClaims`.
+ */
+export interface TokenClaims {
+  readonly sub: string;
+  readonly email: string;
+  readonly perfiles: number[];
+  readonly jti: string;
+  readonly iat: number;
+  readonly exp: number;
+  readonly iss: string;
+  readonly aud: string;
+}
