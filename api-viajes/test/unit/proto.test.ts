@@ -15,8 +15,12 @@ describe('grpc/proto', () => {
     expect(Reason).toEqual({ OK: 0, REVOKED: 1, FORBIDDEN: 2, UNKNOWN_ACTION: 3 });
   });
 
-  it('AC-019: el contrato de auth-service expone GetJwks y GetUserContext', () => {
+  it('AC-019: el contrato de auth-service expone sus RPC de identidad', () => {
     const { serviceDefinition } = loadAuthProto();
-    expect(Object.keys(serviceDefinition).sort()).toEqual(['GetJwks', 'GetUserContext']);
+    expect(Object.keys(serviceDefinition).sort()).toEqual([
+      'GetJwks',
+      'GetPersonasContext',
+      'GetUserContext',
+    ]);
   });
 });
