@@ -1,11 +1,13 @@
 import * as grpc from '@grpc/grpc-js';
-import type { ContextoUsuario, Usuario } from '../bo/Session/Usuario.js';
+import type { ContextoUsuario, PersonaContexto, Usuario } from '../bo/Session/Usuario.js';
 import type { Logger } from '../lib/logger.js';
 import { resolveRequestId } from '../lib/requestId.js';
 import type { JwtService } from '../services/JwtService.js';
 import {
   type GetJwksRequest,
   type GetJwksResponse,
+  type GetPersonasContextRequest,
+  type GetPersonasContextResponse,
   type GetUserContextRequest,
   type GetUserContextResponse,
 } from './authProto.js';
@@ -21,6 +23,7 @@ export interface HandlerDeps {
 export type AuthHandlers = {
   GetUserContext: grpc.handleUnaryCall<GetUserContextRequest, GetUserContextResponse>;
   GetJwks: grpc.handleUnaryCall<GetJwksRequest, GetJwksResponse>;
+  GetPersonasContext: grpc.handleUnaryCall<GetPersonasContextRequest, GetPersonasContextResponse>;
 };
 
 const isBlank = (value: string): boolean => value.trim() === '';
@@ -44,6 +47,8 @@ const notFound = (userId: string): GetUserContextResponse => ({
   entidadFederal: '',
   active: false,
   profiles: [],
+  personaId: '',
+  fullName: '',
 });
 
 /** Mapea el contexto del BO (inglés `camelCase`) al mensaje del proto (Art. 4.4). */
@@ -56,6 +61,20 @@ const toResponse = (contexto: ContextoUsuario): GetUserContextResponse => ({
   entidadFederal: contexto.entidadFederal,
   active: contexto.active,
   profiles: contexto.perfiles.map((perfil) => ({ id: perfil.id, name: perfil.name })),
+  personaId: contexto.personaId,
+  fullName: contexto.fullName,
+});
+
+/** Mapea el contexto en lote del BO al mensaje del proto (Art. 4.4). */
+const toPersonaContext = (
+  contexto: PersonaContexto,
+): GetPersonasContextResponse['personas'][number] => ({
+  found: contexto.found,
+  personaId: contexto.personaId,
+  userId: contexto.userId,
+  email: contexto.email,
+  fullName: contexto.fullName,
+  active: contexto.active,
 });
 
 /**
@@ -93,6 +112,25 @@ export const createHandlers = (deps: HandlerDeps): AuthHandlers => {
         callback(null, contexto === undefined ? notFound(userId) : toResponse(contexto));
       } catch (error) {
         rejectInternal('GetUserContext', requestId, error, callback);
+      }
+    },
+
+    GetPersonasContext: async (call, callback) => {
+      const requestId = requestIdDe(call.metadata);
+      const personaIds = call.request.personaIds ?? [];
+      deps.logger.debug(
+        { rpc: 'GetPersonasContext', requestId, total: personaIds.length },
+        'RPC GetPersonasContext',
+      );
+      if (personaIds.length === 0 || personaIds.some(isBlank)) {
+        rejectInvalid(callback);
+        return;
+      }
+      try {
+        const personas = await deps.usuario.obtenerContextos(personaIds);
+        callback(null, { personas: personas.map(toPersonaContext) });
+      } catch (error) {
+        rejectInternal('GetPersonasContext', requestId, error, callback);
       }
     },
 

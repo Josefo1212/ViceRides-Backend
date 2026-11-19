@@ -2,10 +2,11 @@ import { generateKeyPairSync } from 'node:crypto';
 import * as grpc from '@grpc/grpc-js';
 import { pino, type Logger } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ContextoUsuario, Usuario } from '../../src/bo/Session/Usuario.js';
+import type { ContextoUsuario, PersonaContexto, Usuario } from '../../src/bo/Session/Usuario.js';
 import {
   loadAuthProto,
   type GetJwksResponse,
+  type GetPersonasContextResponse,
   type GetUserContextResponse,
 } from '../../src/grpc/authProto.js';
 import { createGrpcServer, type GrpcServer } from '../../src/grpc/server.js';
@@ -30,6 +31,8 @@ const CONTEXTO: ContextoUsuario = {
   ciudad: 'Caracas',
   entidadFederal: 'Distrito Capital',
   active: true,
+  personaId: 'persona-1',
+  fullName: 'Ana Pérez',
   perfiles: [
     { id: 3, name: 'Pasajero' },
     { id: 4, name: 'Conductor' },
@@ -42,6 +45,21 @@ const usuarioDoble = {
   obtenerContexto: async (userId: string): Promise<ContextoUsuario | undefined> => {
     if (fallar) throw new Error('Neon caído');
     return userId === CONTEXTO.userId ? CONTEXTO : undefined;
+  },
+  obtenerContextos: async (personaIds: string[]): Promise<PersonaContexto[]> => {
+    if (fallar) throw new Error('Neon caído');
+    return personaIds.map((personaId) =>
+      personaId === CONTEXTO.personaId
+        ? {
+            found: true,
+            personaId,
+            userId: CONTEXTO.userId,
+            email: CONTEXTO.email,
+            fullName: CONTEXTO.fullName,
+            active: true,
+          }
+        : { found: false, personaId, userId: '', email: '', fullName: '', active: false },
+    );
   },
 } as unknown as Usuario;
 
@@ -126,11 +144,42 @@ describe('grpc/contract (servidor y cliente sobre el mismo auth.proto)', () => {
       ciudad: 'Caracas',
       entidadFederal: 'Distrito Capital',
       active: true,
+      personaId: 'persona-1',
+      fullName: 'Ana Pérez',
       profiles: [
         { id: 3, name: 'Pasajero' },
         { id: 4, name: 'Conductor' },
       ],
     });
+  });
+
+  it('AC-019: GetPersonasContext resuelve un lote (ausentes con found=false)', async () => {
+    const response = await call<GetPersonasContextResponse>('GetPersonasContext', {
+      personaIds: ['persona-1', 'persona-2'],
+    });
+    expect(response.personas).toEqual([
+      {
+        found: true,
+        personaId: 'persona-1',
+        userId: 'usuario-1',
+        email: 'ana@example.com',
+        fullName: 'Ana Pérez',
+        active: true,
+      },
+      {
+        found: false,
+        personaId: 'persona-2',
+        userId: '',
+        email: '',
+        fullName: '',
+        active: false,
+      },
+    ]);
+  });
+
+  it('AC-019: GetPersonasContext con lista vacía → INVALID_ARGUMENT', async () => {
+    const error = await callError('GetPersonasContext', { personaIds: [] });
+    expect(error.code).toBe(grpc.status.INVALID_ARGUMENT);
   });
 
   it('AC-004: un userId inexistente → found=false, sin error de transporte', async () => {

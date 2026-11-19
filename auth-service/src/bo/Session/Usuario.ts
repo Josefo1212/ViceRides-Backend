@@ -35,7 +35,19 @@ export interface ContextoUsuario {
   readonly ciudad: string;
   readonly entidadFederal: string;
   readonly active: boolean;
+  readonly personaId: string;
+  readonly fullName: string;
   readonly perfiles: { readonly id: number; readonly name: string }[];
+}
+
+/** Identidad resuelta en lote para `GetPersonasContext` (012), en inglés (Art. 4.4). */
+export interface PersonaContexto {
+  readonly found: boolean;
+  readonly personaId: string;
+  readonly userId: string;
+  readonly email: string;
+  readonly fullName: string;
+  readonly active: boolean;
 }
 
 /** Resultado del alta de usuario. */
@@ -71,6 +83,16 @@ interface ContextoRow extends QueryResultRow {
   ciudad_id: number;
   ciudad: string;
   entidad_federal: string;
+  persona_id: string;
+  nombre_completo: string;
+}
+
+interface PersonaContextoRow extends QueryResultRow {
+  persona_id: string;
+  usuario_id: string | null;
+  activo: boolean;
+  email: string;
+  nombre_completo: string;
 }
 
 interface PerfilIdRow extends QueryResultRow {
@@ -319,7 +341,42 @@ export class Usuario {
       ciudad: row.ciudad,
       entidadFederal: row.entidad_federal,
       active: row.activo,
+      personaId: row.persona_id,
+      fullName: row.nombre_completo,
       perfiles: perfiles.rows.map((perfil) => ({ id: perfil.id, name: perfil.nombre_perfil })),
     };
+  }
+
+  /**
+   * Identidad de varias personas para el contrato gRPC `GetPersonasContext`
+   * (012): una sola consulta `= ANY($1::uuid[])`, sin N+1 (Art. 5.3). Devuelve
+   * una entrada por `personaId` solicitado (sin duplicados, en orden) y marca
+   * `found = false` para los ausentes. Entrada vacía → `[]` sin tocar la BD.
+   */
+  async obtenerContextos(personaIds: string[]): Promise<PersonaContexto[]> {
+    const unicos = [...new Set(personaIds)];
+    if (unicos.length === 0) return [];
+
+    const consulta = requireQuery(this.deps.queries, 'ObtenerContextosPersonas');
+    const encontrados = await this.db.query<PersonaContextoRow>(
+      consulta.sql,
+      bind(consulta, { personaIds: unicos }),
+    );
+    const porId = new Map(encontrados.rows.map((row) => [row.persona_id, row]));
+
+    return unicos.map((personaId) => {
+      const row = porId.get(personaId);
+      if (row === undefined) {
+        return { found: false, personaId, userId: '', email: '', fullName: '', active: false };
+      }
+      return {
+        found: true,
+        personaId: row.persona_id,
+        userId: row.usuario_id ?? '',
+        email: row.email,
+        fullName: row.nombre_completo,
+        active: row.activo,
+      };
+    });
   }
 }
