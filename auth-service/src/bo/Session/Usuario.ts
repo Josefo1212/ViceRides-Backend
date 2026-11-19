@@ -1,11 +1,14 @@
+import { createHash } from 'node:crypto';
 import type { QueryResult, QueryResultRow } from 'pg';
 import type { Database } from '../../database/Database.js';
 import type { LoginInput } from '../../dtos/login.dto.js';
 import type { RegisterInput } from '../../dtos/registro.dto.js';
 import { ErrorNegocio } from '../../errors/ErrorNegocio.js';
+import { audit } from '../../lib/audit.js';
 import type { PasswordService } from '../../services/PasswordService.js';
 import { bind, type QueryCatalog, type QueryDefinition } from './loader.js';
 import { estaBloqueado, siguienteFallo, type LockoutPolicy } from './lockout.js';
+import type { RequestMeta } from './Sesion.js';
 
 /** Perfil que recibe todo usuario nuevo (FR-007). */
 const PERFIL_POR_DEFECTO = 'Pasajero';
@@ -102,6 +105,13 @@ const mapDbError = (error: unknown): unknown => {
 };
 
 /**
+ * SHA-256 hex del identificador de login (64 caracteres). En la auditoría nunca
+ * se guarda el email/username en claro (FR-005, Q2); solo este hash.
+ */
+const hashIdentificador = (identifier: string): string =>
+  createHash('sha256').update(identifier.trim().toLowerCase()).digest('hex');
+
+/**
  * BO del subsistema Session: alta de usuarios y verificación de credenciales.
  * Traduce el contrato HTTP (inglés) a las columnas de la BD (español, Art. 4.4)
  * y mantiene `updated_at` por aplicación, sin triggers (FR-013).
@@ -116,14 +126,14 @@ export class Usuario {
   }
 
   /** Alta atómica de persona + usuario + perfil por defecto (FR-001, FR-007). */
-  async registrar(input: RegisterInput): Promise<RegisterResult> {
+  async registrar(input: RegisterInput, meta: RequestMeta): Promise<RegisterResult> {
     const passwordHash = await this.deps.password.hash(input.password);
     const insertarPersona = requireQuery(this.deps.queries, 'InsertarPersona');
     const insertarUsuario = requireQuery(this.deps.queries, 'InsertarUsuario');
     const asignarPerfil = requireQuery(this.deps.queries, 'AsignarPerfilPorNombre');
 
     try {
-      return await this.db.transaction(async (client) => {
+      const resultado = await this.db.transaction(async (client) => {
         const persona = await client.query<IdRow>(
           insertarPersona.sql,
           bind(insertarPersona, {
@@ -165,6 +175,16 @@ export class Usuario {
           profiles: [{ id: firstRow(perfil).perfil_id, name: PERFIL_POR_DEFECTO }],
         };
       });
+
+      // Auditoría post-transacción (FR-002): el alta ya está confirmada.
+      audit({
+        event: 'AUTH_REGISTER',
+        outcome: 'success',
+        requestId: meta.requestId,
+        userId: resultado.userId,
+        ip: meta.ip,
+      });
+      return resultado;
     } catch (error) {
       throw mapDbError(error);
     }
@@ -174,7 +194,10 @@ export class Usuario {
    * Verifica credenciales con argon2id y aplica la política de bloqueo
    * (FR-008…FR-011). El `POST /login` que la expone llega en la spec 003.
    */
-  async verificarCredenciales(input: LoginInput): Promise<AuthenticatedIdentity> {
+  async verificarCredenciales(
+    input: LoginInput,
+    meta: RequestMeta,
+  ): Promise<AuthenticatedIdentity> {
     const buscar = requireQuery(this.deps.queries, 'BuscarCredenciales');
     const found = await this.db.query<CredencialRow>(
       buscar.sql,
@@ -184,6 +207,13 @@ export class Usuario {
     if (row === undefined) {
       // Tiempo constante: se verifica contra el hash señuelo (FR-009).
       await this.deps.password.verifyDummy(input.password);
+      audit({
+        event: 'AUTH_LOGIN_FAILED',
+        outcome: 'failure',
+        requestId: meta.requestId,
+        identifierHash: hashIdentificador(input.identifier),
+        ip: meta.ip,
+      });
       throw ErrorNegocio.invalidCredentials();
     }
 
@@ -193,6 +223,13 @@ export class Usuario {
       bloqueadoHasta: row.bloqueado_hasta,
     };
     if (estaBloqueado(estado, ahora)) {
+      audit({
+        event: 'AUTH_ACCOUNT_LOCKED',
+        outcome: 'failure',
+        requestId: meta.requestId,
+        userId: row.id,
+        ip: meta.ip,
+      });
       throw ErrorNegocio.accountLocked();
     }
 
@@ -208,10 +245,34 @@ export class Usuario {
           bloqueadoHasta: siguiente.bloqueadoHasta,
         }),
       );
+      audit({
+        event: 'AUTH_LOGIN_FAILED',
+        outcome: 'failure',
+        requestId: meta.requestId,
+        userId: row.id,
+        identifierHash: hashIdentificador(input.identifier),
+        ip: meta.ip,
+      });
+      if (siguiente.bloqueadoHasta !== null) {
+        audit({
+          event: 'AUTH_LOCKOUT_APPLIED',
+          outcome: 'failure',
+          requestId: meta.requestId,
+          userId: row.id,
+          ip: meta.ip,
+        });
+      }
       throw ErrorNegocio.invalidCredentials();
     }
 
     if (!row.activo) {
+      audit({
+        event: 'AUTH_ACCOUNT_DISABLED',
+        outcome: 'failure',
+        requestId: meta.requestId,
+        userId: row.id,
+        ip: meta.ip,
+      });
       throw ErrorNegocio.accountDisabled();
     }
 

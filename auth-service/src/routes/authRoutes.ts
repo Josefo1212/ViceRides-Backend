@@ -44,10 +44,11 @@ const sesionBody = (emitida: SesionEmitida) => ({
   user: emitida.user,
 });
 
-/** Metadatos planos de la petición para la auditoría del refresh. */
+/** Metadatos planos de la petición para la auditoría (nunca el `request`, Art. 5.3). */
 const metaDe = (request: FastifyRequest): RequestMeta => ({
   ip: request.ip,
   userAgent: request.headers['user-agent'],
+  requestId: request.id,
 });
 
 /**
@@ -112,7 +113,7 @@ export const authRoutes = async (
         .join('; ');
       throw ErrorNegocio.validation(detalle);
     }
-    const data = await usuario.registrar(parsed.data);
+    const data = await usuario.registrar(parsed.data, metaDe(request));
     return reply.code(201).send({ ok: true, data });
   });
 
@@ -124,7 +125,7 @@ export const authRoutes = async (
         .join('; ');
       throw ErrorNegocio.validation(detalle);
     }
-    const identidad = await usuario.verificarCredenciales(parsed.data);
+    const identidad = await usuario.verificarCredenciales(parsed.data, metaDe(request));
     const emitida = await sesion.iniciar(identidad, metaDe(request));
     setRefreshCookie(reply, emitida.refreshToken);
     return reply.code(200).send({ ok: true, data: sesionBody(emitida) });
@@ -143,7 +144,7 @@ export const authRoutes = async (
   app.post('/logout', async (request, reply) => {
     await revocarAccess(request);
     const token = request.cookies[options.cookie.name];
-    await sesion.cerrar(typeof token === 'string' ? token : undefined);
+    await sesion.cerrar(typeof token === 'string' ? token : undefined, metaDe(request));
     void reply.clearCookie(options.cookie.name, { path: options.cookie.path });
     return reply.code(200).send({ ok: true, data: { loggedOut: true } });
   });

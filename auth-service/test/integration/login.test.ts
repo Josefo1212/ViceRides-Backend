@@ -29,6 +29,8 @@ describe('verificación de credenciales (integración)', () => {
   let usuario: Usuario;
   let fixtures: AuthFixtures;
   const emails: string[] = [];
+  /** Metadatos de prueba (la auditoría no tiene puerto cableado aquí: no-op). */
+  const meta = { requestId: 'test-login', ip: '203.0.113.7' };
 
   beforeAll(async () => {
     process.env.ARGON2_MEMORY_KIB = '1024';
@@ -54,16 +56,19 @@ describe('verificación de credenciales (integración)', () => {
     const email = `login-${randomUUID()}@example.com`;
     const username = `login${randomUUID().slice(0, 8)}`;
     emails.push(email);
-    const { userId } = await usuario.registrar({
-      idCard: `V${randomUUID().slice(0, 8)}`,
-      firstName: 'Luis',
-      lastName: 'Gómez',
-      email,
-      phone: '+584141234567',
-      cityId: fixtures.ciudadId,
-      username,
-      password: clave,
-    });
+    const { userId } = await usuario.registrar(
+      {
+        idCard: `V${randomUUID().slice(0, 8)}`,
+        firstName: 'Luis',
+        lastName: 'Gómez',
+        email,
+        phone: '+584141234567',
+        cityId: fixtures.ciudadId,
+        username,
+        password: clave,
+      },
+      meta,
+    );
     return { userId, email, username, password: clave };
   };
 
@@ -86,10 +91,13 @@ describe('verificación de credenciales (integración)', () => {
 
   it('AC-006: credenciales correctas devuelven la identidad y reinician el estado', async () => {
     const creado = await crearUsuario();
-    const identidad = await usuario.verificarCredenciales({
-      identifier: creado.username,
-      password: creado.password,
-    });
+    const identidad = await usuario.verificarCredenciales(
+      {
+        identifier: creado.username,
+        password: creado.password,
+      },
+      meta,
+    );
 
     expect(identidad.usuarioId).toBe(creado.userId);
     expect(identidad.email).toBe(creado.email);
@@ -103,17 +111,20 @@ describe('verificación de credenciales (integración)', () => {
 
   it('AC-006: acepta el email como identificador', async () => {
     const creado = await crearUsuario();
-    const identidad = await usuario.verificarCredenciales({
-      identifier: creado.email,
-      password: creado.password,
-    });
+    const identidad = await usuario.verificarCredenciales(
+      {
+        identifier: creado.email,
+        password: creado.password,
+      },
+      meta,
+    );
     expect(identidad.usuarioId).toBe(creado.userId);
   });
 
   it('AC-007: contraseña incorrecta usa el code genérico e incrementa intentos', async () => {
     const creado = await crearUsuario();
     await expect(
-      usuario.verificarCredenciales({ identifier: creado.username, password: 'incorrecta' }),
+      usuario.verificarCredenciales({ identifier: creado.username, password: 'incorrecta' }, meta),
     ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
 
     const estado = await estadoUsuario(creado.userId);
@@ -124,7 +135,10 @@ describe('verificación de credenciales (integración)', () => {
     const creado = await crearUsuario();
     for (let intento = 0; intento < 3; intento += 1) {
       await expect(
-        usuario.verificarCredenciales({ identifier: creado.username, password: 'incorrecta' }),
+        usuario.verificarCredenciales(
+          { identifier: creado.username, password: 'incorrecta' },
+          meta,
+        ),
       ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
     }
 
@@ -134,7 +148,10 @@ describe('verificación de credenciales (integración)', () => {
     expect(bloqueado.bloqueado_hasta?.getTime()).toBeGreaterThan(Date.now());
 
     await expect(
-      usuario.verificarCredenciales({ identifier: creado.username, password: creado.password }),
+      usuario.verificarCredenciales(
+        { identifier: creado.username, password: creado.password },
+        meta,
+      ),
     ).rejects.toMatchObject({ code: 'AUTH_ACCOUNT_LOCKED' });
 
     const tras = await estadoUsuario(creado.userId);
@@ -145,17 +162,20 @@ describe('verificación de credenciales (integración)', () => {
     const creado = await crearUsuario();
     await db.query('UPDATE usuario SET activo = false WHERE id = $1', [creado.userId]);
     await expect(
-      usuario.verificarCredenciales({ identifier: creado.username, password: creado.password }),
+      usuario.verificarCredenciales(
+        { identifier: creado.username, password: creado.password },
+        meta,
+      ),
     ).rejects.toMatchObject({ code: 'AUTH_ACCOUNT_DISABLED' });
   });
 
   it('AC-010: usuario inexistente y contraseña incorrecta comparten code y mensaje', async () => {
     const creado = await crearUsuario();
     const inexistente = await capturar(() =>
-      usuario.verificarCredenciales({ identifier: `nadie-${randomUUID()}`, password: 'x' }),
+      usuario.verificarCredenciales({ identifier: `nadie-${randomUUID()}`, password: 'x' }, meta),
     );
     const incorrecta = await capturar(() =>
-      usuario.verificarCredenciales({ identifier: creado.username, password: 'mal' }),
+      usuario.verificarCredenciales({ identifier: creado.username, password: 'mal' }, meta),
     );
 
     expect(inexistente.code).toBe('AUTH_INVALID_CREDENTIALS');
@@ -167,10 +187,13 @@ describe('verificación de credenciales (integración)', () => {
     const creado = await crearUsuario();
     const antes = await estadoUsuario(creado.userId);
 
-    await usuario.verificarCredenciales({
-      identifier: creado.username,
-      password: creado.password,
-    });
+    await usuario.verificarCredenciales(
+      {
+        identifier: creado.username,
+        password: creado.password,
+      },
+      meta,
+    );
 
     const despues = await estadoUsuario(creado.userId);
     expect(despues.ultimo_acceso).not.toBeNull();

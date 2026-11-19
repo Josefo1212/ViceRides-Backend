@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import type { Database } from '../../database/Database.js';
 import { ErrorNegocio } from '../../errors/ErrorNegocio.js';
+import { audit } from '../../lib/audit.js';
 import type { JwtService } from '../../services/JwtService.js';
 import type { AuthenticatedIdentity } from './Usuario.js';
 import { bind, type QueryCatalog, type QueryDefinition } from './loader.js';
@@ -10,6 +11,8 @@ import { bind, type QueryCatalog, type QueryDefinition } from './loader.js';
 export interface RequestMeta {
   readonly ip?: string;
   readonly userAgent?: string;
+  /** `x-request-id` correlacionable (Art. 7.3). */
+  readonly requestId: string;
 }
 
 /** Datos públicos del usuario que viajan en la respuesta de sesión. */
@@ -58,6 +61,15 @@ interface PerfilRow extends QueryResultRow {
 interface IdRow extends QueryResultRow {
   id: string;
 }
+
+/** Resultado de la rotación dentro de la transacción (distingue reutilización). */
+type ResultadoRotacion =
+  | { readonly kind: 'reuse'; readonly usuarioId: string }
+  | {
+      readonly kind: 'ok';
+      readonly usuario: UsuarioSesionRow;
+      readonly perfiles: { id: number; name: string }[];
+    };
 
 /** Longitudes de columna para truncar metadatos de la petición. */
 const MAX_IP = 45;
@@ -110,7 +122,7 @@ export class Sesion {
     const obtenerUsuario = requireQuery(this.deps.queries, 'ObtenerUsuarioSesion');
     const expiraEn = new Date(Date.now() + this.deps.refreshTtlMs);
 
-    return this.db.transaction(async (client) => {
+    const emitida = await this.db.transaction(async (client) => {
       await client.query(
         insertar.sql,
         bind(insertar, {
@@ -131,6 +143,16 @@ export class Sesion {
       );
       return this.emitir(usuario, identidad.perfiles, refreshToken);
     });
+
+    // Auditoría post-transacción (FR-002): la sesión ya está emitida.
+    audit({
+      event: 'AUTH_LOGIN',
+      outcome: 'success',
+      requestId: meta.requestId,
+      userId: identidad.usuarioId,
+      ip: meta.ip,
+    });
+    return emitida;
   }
 
   /**
@@ -150,63 +172,84 @@ export class Sesion {
     const nuevo = nuevoRefreshToken();
     const expiraEn = new Date(Date.now() + this.deps.refreshTtlMs);
 
-    const resultado = await this.db.transaction(async (client) => {
-      const fila = (
-        await client.query<RefreshRow>(
-          buscar.sql,
-          bind(buscar, { tokenHash: hashToken(refreshToken) }),
-        )
-      ).rows[0];
+    const resultado = await this.db.transaction(
+      async (client): Promise<ResultadoRotacion | undefined> => {
+        const fila = (
+          await client.query<RefreshRow>(
+            buscar.sql,
+            bind(buscar, { tokenHash: hashToken(refreshToken) }),
+          )
+        ).rows[0];
 
-      if (fila === undefined) return undefined;
-      if (fila.revocado_en !== null) {
-        await this.revocarFamiliaDe(client, revocarFamilia, fila.familia_id);
-        return undefined;
-      }
-      if (fila.expira_en.getTime() <= Date.now()) return undefined;
+        if (fila === undefined) return undefined;
+        if (fila.revocado_en !== null) {
+          await this.revocarFamiliaDe(client, revocarFamilia, fila.familia_id);
+          return { kind: 'reuse', usuarioId: fila.usuario_id };
+        }
+        if (fila.expira_en.getTime() <= Date.now()) return undefined;
 
-      const usuario = (
-        await client.query<UsuarioSesionRow>(
-          obtenerUsuario.sql,
-          bind(obtenerUsuario, { usuarioId: fila.usuario_id }),
-        )
-      ).rows[0];
-      if (usuario === undefined || !usuario.activo) {
-        await this.revocarFamiliaDe(client, revocarFamilia, fila.familia_id);
-        return undefined;
-      }
+        const usuario = (
+          await client.query<UsuarioSesionRow>(
+            obtenerUsuario.sql,
+            bind(obtenerUsuario, { usuarioId: fila.usuario_id }),
+          )
+        ).rows[0];
+        if (usuario === undefined || !usuario.activo) {
+          await this.revocarFamiliaDe(client, revocarFamilia, fila.familia_id);
+          return undefined;
+        }
 
-      const nueva = firstRow(
-        await client.query<IdRow>(
-          insertar.sql,
-          bind(insertar, {
-            usuarioId: usuario.id,
-            familiaId: fila.familia_id,
-            tokenHash: hashToken(nuevo),
-            expiraEn,
-            ip: truncar(meta.ip, MAX_IP),
-            userAgent: truncar(meta.userAgent, MAX_USER_AGENT),
-          }),
-        ),
-      );
-      await client.query(revocar.sql, bind(revocar, { id: fila.id, reemplazadoPor: nueva.id }));
+        const nueva = firstRow(
+          await client.query<IdRow>(
+            insertar.sql,
+            bind(insertar, {
+              usuarioId: usuario.id,
+              familiaId: fila.familia_id,
+              tokenHash: hashToken(nuevo),
+              expiraEn,
+              ip: truncar(meta.ip, MAX_IP),
+              userAgent: truncar(meta.userAgent, MAX_USER_AGENT),
+            }),
+          ),
+        );
+        await client.query(revocar.sql, bind(revocar, { id: fila.id, reemplazadoPor: nueva.id }));
 
-      const perfiles = (
-        await client.query<PerfilRow>(
-          obtenerPerfiles.sql,
-          bind(obtenerPerfiles, { usuarioId: usuario.id }),
-        )
-      ).rows.map((perfil) => ({ id: perfil.id, name: perfil.nombre_perfil }));
+        const perfiles = (
+          await client.query<PerfilRow>(
+            obtenerPerfiles.sql,
+            bind(obtenerPerfiles, { usuarioId: usuario.id }),
+          )
+        ).rows.map((perfil) => ({ id: perfil.id, name: perfil.nombre_perfil }));
 
-      return { usuario, perfiles };
-    });
+        return { kind: 'ok', usuario, perfiles };
+      },
+    );
 
     if (resultado === undefined) throw ErrorNegocio.refreshInvalid();
+    if (resultado.kind === 'reuse') {
+      // Reutilización de un refresh ya revocado: la familia queda revocada.
+      audit({
+        event: 'AUTH_REFRESH_REUSE',
+        outcome: 'failure',
+        requestId: meta.requestId,
+        userId: resultado.usuarioId,
+        ip: meta.ip,
+      });
+      throw ErrorNegocio.refreshInvalid();
+    }
+
+    audit({
+      event: 'AUTH_REFRESH',
+      outcome: 'success',
+      requestId: meta.requestId,
+      userId: resultado.usuario.id,
+      ip: meta.ip,
+    });
     return this.emitir(resultado.usuario, resultado.perfiles, nuevo);
   }
 
   /** Logout: revoca la familia del refresh presentado. Idempotente (FR-009). */
-  async cerrar(refreshToken: string | undefined): Promise<void> {
+  async cerrar(refreshToken: string | undefined, meta: RequestMeta): Promise<void> {
     if (refreshToken === undefined) return;
 
     const buscar = requireQuery(this.deps.queries, 'BuscarRefreshToken');
@@ -220,6 +263,14 @@ export class Sesion {
     if (fila === undefined) return;
 
     await this.db.query(revocarFamilia.sql, bind(revocarFamilia, { familiaId: fila.familia_id }));
+
+    audit({
+      event: 'AUTH_LOGOUT',
+      outcome: 'success',
+      requestId: meta.requestId,
+      userId: fila.usuario_id,
+      ip: meta.ip,
+    });
   }
 
   /** Firma el access token y arma la respuesta de sesión (FR-002, FR-003). */
