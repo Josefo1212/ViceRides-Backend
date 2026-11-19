@@ -250,20 +250,4 @@ CREATE UNIQUE INDEX uq_pago_viaje_aprobado ON pago_viaje(viaje_id) WHERE estado_
 CREATE UNIQUE INDEX uq_pago_referencia ON pago_viaje(metodo_pago, referencia)
   WHERE referencia IS NOT NULL AND estado_pago <> 'RECHAZADO';
 
--- =====================================================================
---  3. DATOS SEMILLA MINIMOS
--- =====================================================================
-INSERT INTO perfil (nombre_perfil, descripcion) VALUES
-  ('Superusuario',  'Acceso total al sistema'),
-  ('Pasajero',      'Solicita y califica viajes'),
-  ('Conductor',     'Atiende viajes'),
-  ('OperadorFlota', 'Gestiona conductores y vehiculos');
-
-INSERT INTO subsistema (nombre, descripcion) VALUES
-  ('Security', 'Usuarios, perfiles y permisos'),
-  ('Trips',    'Solicitud y gestion de viajes'),
-  ('Fleet',    'Conductores y vehiculos'),
-  ('Billing',  'Pagos de viajes'),
-  ('Delivery', 'Comercios, productos y pedidos de delivery');
-
 COMMIT;
