@@ -33,6 +33,12 @@ describe('security/Security (motor)', () => {
     for (const key of keys) expect(key).toMatch(/^[A-Za-z0-9]+_[A-Z][A-Za-z0-9]*$/);
   });
 
+  it('AC-001: refreshBo registra los BO reales de src/bo (Trips_Contexto)', () => {
+    const security = createSecurity({ db: fakeDb() });
+    security.refreshBo();
+    expect([...security.boMap.keys()]).toContain('Trips_Contexto');
+  });
+
   it('AC-002: executeMethod rechaza constructor y métodos no propios del prototipo', async () => {
     const security = createSecurity({ db: fakeDb(), boRoot: FIXTURE_BO });
     security.refreshBo();
