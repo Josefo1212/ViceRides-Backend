@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type { Database } from '../database/Database.js';
 import { ErrorNegocio } from '../errors/ErrorNegocio.js';
 import type { CacheClient } from '../grpc/CacheClient.js';
+import { audit } from '../lib/audit.js';
 import type { Logger } from '../lib/logger.js';
 import { problemFromError } from '../lib/problem.js';
 import { createAuthRbac } from '../middlewares/authRbac.js';
@@ -22,6 +23,7 @@ export interface RoutesOptions {
 
 /** Cuerpo de `POST /execute` (Art. 4.2). */
 interface ExecuteBody {
+  readonly action?: string;
   readonly params?: unknown;
 }
 
@@ -60,8 +62,35 @@ export const routes = async (app: FastifyInstance, options: RoutesOptions): Prom
     if (actionDescriptor === undefined || userContext === undefined) {
       throw ErrorNegocio.forbidden();
     }
-    const params = (request.body as ExecuteBody | undefined)?.params;
-    const data = await options.security.executeMethod(actionDescriptor, params, userContext);
-    return { ok: true, data };
+    const body = request.body as ExecuteBody | undefined;
+    try {
+      const data = await options.security.executeMethod(
+        actionDescriptor,
+        body?.params,
+        userContext,
+      );
+      audit({
+        event: 'RBAC_EXECUTE',
+        outcome: 'success',
+        requestId: request.id,
+        userId: userContext.usuarioId,
+        action: body?.action,
+        ip: request.ip,
+      });
+      return { ok: true, data };
+    } catch (error) {
+      // El resultado del método se audita (Q3) con el `code` de negocio (nunca
+      // el detalle interno); la respuesta del pipeline no cambia (Art. 3.3).
+      audit({
+        event: 'RBAC_EXECUTE',
+        outcome: 'failure',
+        requestId: request.id,
+        userId: userContext.usuarioId,
+        action: body?.action,
+        reason: error instanceof ErrorNegocio ? error.code : 'INTERNAL_ERROR',
+        ip: request.ip,
+      });
+      throw error;
+    }
   });
 };
