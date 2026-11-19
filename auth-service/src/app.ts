@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
 import Fastify from 'fastify';
+import { Evento } from './bo/Auditoria/Evento.js';
 import { loadQueryCatalog } from './bo/Session/loader.js';
 import { Usuario } from './bo/Session/Usuario.js';
 import type { Config } from './config/env.js';
@@ -10,9 +10,11 @@ import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
 import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
 import { createGrpcServer } from './grpc/server.js';
+import { createAuditPort, setAuditPort } from './lib/audit.js';
 import { setInvalidationPort, type InvalidationPort } from './lib/invalidation.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
+import { resolveRequestId } from './lib/requestId.js';
 import { authRoutes } from './routes/authRoutes.js';
 import { routes } from './routes/routes.js';
 import { createSecurity, type Security } from './security/Security.js';
@@ -38,9 +40,17 @@ const SESSION_QUERIES_PATH = fileURLToPath(new URL('./bo/Session/queries.yaml', 
 export const buildApp = (options: AppOptions) => {
   const app = Fastify({
     loggerInstance: options.logger,
+    // Endurecimiento HTTP (FR-009, FR-010): límites y timeouts explícitos y
+    // configurables, y `trustProxy` para resolver la IP real tras el gateway.
+    bodyLimit: options.config.HTTP_BODY_LIMIT_BYTES,
+    requestTimeout: options.config.HTTP_REQUEST_TIMEOUT_MS,
+    connectionTimeout: options.config.HTTP_CONNECTION_TIMEOUT_MS,
+    keepAliveTimeout: options.config.HTTP_KEEPALIVE_TIMEOUT_MS,
+    maxParamLength: options.config.HTTP_MAX_PARAM_LENGTH,
+    trustProxy: options.config.HTTP_TRUST_PROXY,
     genReqId: (request) => {
       const incoming = request.headers['x-request-id'];
-      return typeof incoming === 'string' && incoming.length > 0 ? incoming : randomUUID();
+      return resolveRequestId(typeof incoming === 'string' ? incoming : undefined);
     },
   });
 
@@ -139,6 +149,12 @@ export const buildApp = (options: AppOptions) => {
     },
   };
   setInvalidationPort(invalidationPort);
+
+  // Puerto de auditoría (spec 008): los BO, el middleware y la ruta emiten
+  // eventos; el adaptador los registra en pino y los persiste con el BO
+  // `Auditoria.Evento` de forma best-effort (nunca comparte la transacción de
+  // negocio, FR-017; nunca registra secretos ni PII en claro, FR-005).
+  setAuditPort(createAuditPort({ logger: options.logger, sink: new Evento(options.db) }));
 
   void app.register(cookie);
   void app.register(routes, {
