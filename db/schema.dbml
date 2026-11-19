@@ -268,6 +268,9 @@ Table viajes.zona {
   id int [pk, increment]
   ciudad_id int [not null, ref: > auth.ciudad.id, note: 'FK entre schemas']
   nombre varchar(80) [not null, note: 'Sectores: Bella Vista, Sambil, La Lago, 5 de Julio']
+  activo boolean [not null, default: true, note: 'Baja lógica (spec 011, Art. 2.4)']
+  created_at timestamptz [not null, default: `now()`, note: 'spec 011']
+  updated_at timestamptz [not null, default: `now()`, note: 'Marca de agua ETL (spec 011, Art. 8.1)']
 
   indexes {
     (ciudad_id, nombre) [unique]
