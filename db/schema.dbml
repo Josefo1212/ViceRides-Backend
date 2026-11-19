@@ -281,6 +281,8 @@ Table viajes.conductor {
   id uuid [pk, default: `gen_random_uuid()`]
   persona_id uuid [not null, unique, ref: - auth.persona.id, note: 'FK entre schemas']
   licencia varchar(30) [not null, unique]
+  suma_calificaciones int [not null, default: 0]
+  total_calificaciones int [not null, default: 0]
   calificacion_promedio numeric(3,2) [not null, default: 5.00, note: 'Caché derivada de viaje (trigger). CHECK 1..5']
   disponible boolean [not null, default: true]
   activo boolean [not null, default: true]
@@ -297,6 +299,7 @@ Table viajes.vehiculo {
   placa varchar(15) [not null, unique, note: 'CHECK placa = upper(placa)']
   color varchar(30) [not null]
   tipo_vehiculo viajes.tipo_vehiculo_enum [not null]
+  activo boolean [not null, default: true]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
 }
