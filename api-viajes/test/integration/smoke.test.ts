@@ -11,8 +11,9 @@ import { describe, expect, it } from 'vitest';
  * Requisitos previos:
  *   1. `auth-service` en marcha (HTTP `:3001`, gRPC `:50051`).
  *   2. `cache-service` en marcha (gRPC `:50052`).
- *   3. Migraciones aplicadas: `auth-service` `006_trips_actions.sql` y
- *      `007_zona_actions.sql`, y `api-viajes` `001_zona_campos.sql`
+ *   3. Migraciones aplicadas: `auth-service` `006_trips_actions.sql`,
+ *      `007_zona_actions.sql` y `008_fleet_actions.sql`, y `api-viajes`
+ *      `001_zona_campos.sql` y `002_vehiculo_activo.sql`
  *      (`pnpm run db:migrate` en cada servicio), con el RBAC recargado en
  *      `cache-service` (`ReloadPermissions` o reinicio); si no, las `actions`
  *      responden `403 UNKNOWN_ACTION`.
@@ -68,6 +69,21 @@ describe.skipIf(!RUN)('humo manual: login real + POST /execute', () => {
   it('LIST_ZONES devuelve la página de zonas (migraciones 001 y 007 aplicadas)', async () => {
     const accessToken = await login();
     const execute = await ejecutar(accessToken, 'LIST_ZONES', { page: 1, pageSize: 5 });
+    expect(execute.status).toBe(200);
+    const body = (await execute.json()) as {
+      ok: boolean;
+      data: { items: unknown[]; page: number; pageSize: number; total: number };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.data.page).toBe(1);
+    expect(body.data.pageSize).toBe(5);
+    expect(Array.isArray(body.data.items)).toBe(true);
+    expect(typeof body.data.total).toBe('number');
+  }, 30_000);
+
+  it('LIST_DRIVERS devuelve la página de conductores (migraciones 002 y 008 aplicadas)', async () => {
+    const accessToken = await login();
+    const execute = await ejecutar(accessToken, 'LIST_DRIVERS', { page: 1, pageSize: 5 });
     expect(execute.status).toBe(200);
     const body = (await execute.json()) as {
       ok: boolean;
