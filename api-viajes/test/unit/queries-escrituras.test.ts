@@ -1,8 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadQueryCatalog } from '../../src/bo/Trips/loader.js';
+import { loadQueryCatalog as loadFleetCatalog } from '../../src/bo/Fleet/loader.js';
 
 const QUERIES = fileURLToPath(new URL('../../src/bo/Trips/queries.yaml', import.meta.url));
+const FLEET_QUERIES = fileURLToPath(new URL('../../src/bo/Fleet/queries.yaml', import.meta.url));
 
 /** Tablas ajenas a `api-viajes`: identidad, RBAC y geografía (Art. 1.3). */
 const TABLAS_AJENAS = [
@@ -52,6 +54,53 @@ describe('bo/Trips/queries.yaml — escrituras', () => {
       const destinos = tablasEscritas(definition.sql);
       for (const ajena of TABLAS_AJENAS) {
         expect(destinos, `${name} no debe escribir en "${ajena}"`).not.toContain(ajena);
+      }
+    }
+  });
+});
+
+/** Tablas que una sentencia lee (`FROM`/`JOIN`). */
+const tablasLeidas = (sql: string): string[] => {
+  const origenes: string[] = [];
+  for (const match of sql.matchAll(/\b(?:FROM|JOIN)\s+([a-z_]+)/gi)) {
+    origenes.push(match[1]!.toLowerCase());
+  }
+  return origenes;
+};
+
+/**
+ * FR-022/AC-021 (Art. 1.2, 1.3): el catálogo de `Fleet` solo escribe sus tablas
+ * (`conductor`/`vehiculo`) y **nunca** lee `persona`/`usuario`: la identidad llega
+ * por gRPC. `vehiculo` se lee por el `LEFT JOIN` del listado, pero sigue siendo
+ * tabla propia.
+ */
+describe('bo/Fleet/queries.yaml — fronteras de escritura y lectura', () => {
+  const catalog = loadFleetCatalog(FLEET_QUERIES);
+  const PROPIAS = ['conductor', 'vehiculo'];
+  const IDENTIDAD = ['persona', 'usuario'];
+
+  it('solo escribe `conductor`/`vehiculo`', () => {
+    for (const [name, definition] of Object.entries(catalog)) {
+      for (const destino of tablasEscritas(definition.sql)) {
+        expect(PROPIAS, `${name} escribe en "${destino}"`).toContain(destino);
+      }
+    }
+  });
+
+  it('ninguna sentencia escribe en tablas ajenas (identidad/RBAC/geografía)', () => {
+    for (const [name, definition] of Object.entries(catalog)) {
+      const destinos = tablasEscritas(definition.sql);
+      for (const ajena of TABLAS_AJENAS) {
+        expect(destinos, `${name} no debe escribir en "${ajena}"`).not.toContain(ajena);
+      }
+    }
+  });
+
+  it('ninguna sentencia lee `persona`/`usuario` (la identidad llega por gRPC)', () => {
+    for (const [name, definition] of Object.entries(catalog)) {
+      const origenes = tablasLeidas(definition.sql);
+      for (const identidad of IDENTIDAD) {
+        expect(origenes, `${name} no debe leer "${identidad}"`).not.toContain(identidad);
       }
     }
   });
