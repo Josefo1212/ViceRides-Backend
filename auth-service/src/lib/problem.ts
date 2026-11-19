@@ -25,6 +25,7 @@ const TITLES: Record<ErrorCode, string> = {
   AUTH_ACCOUNT_LOCKED: 'Locked',
   AUTH_REFRESH_INVALID: 'Unauthorized',
   AUTH_TOKEN_INVALID: 'Unauthorized',
+  PAYLOAD_TOO_LARGE: 'Payload Too Large',
 };
 
 /** Traduce un `ErrorNegocio` a un cuerpo `problem+json` sin filtrar detalles internos. */

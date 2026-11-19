@@ -13,7 +13,8 @@ export type ErrorCode =
   | 'AUTH_ACCOUNT_DISABLED'
   | 'AUTH_ACCOUNT_LOCKED'
   | 'AUTH_REFRESH_INVALID'
-  | 'AUTH_TOKEN_INVALID';
+  | 'AUTH_TOKEN_INVALID'
+  | 'PAYLOAD_TOO_LARGE';
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
   BAD_REQUEST: 400,
@@ -30,6 +31,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   AUTH_ACCOUNT_LOCKED: 423,
   AUTH_REFRESH_INVALID: 401,
   AUTH_TOKEN_INVALID: 401,
+  PAYLOAD_TOO_LARGE: 413,
 };
 
 /**

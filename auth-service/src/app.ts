@@ -46,7 +46,9 @@ export const buildApp = (options: AppOptions) => {
     requestTimeout: options.config.HTTP_REQUEST_TIMEOUT_MS,
     connectionTimeout: options.config.HTTP_CONNECTION_TIMEOUT_MS,
     keepAliveTimeout: options.config.HTTP_KEEPALIVE_TIMEOUT_MS,
-    maxParamLength: options.config.HTTP_MAX_PARAM_LENGTH,
+    // Fastify 5 deprecó el `maxParamLength` de nivel superior; el valor vive en
+    // `routerOptions` (mismo efecto, sin aviso FSTDEP022).
+    routerOptions: { maxParamLength: options.config.HTTP_MAX_PARAM_LENGTH },
     trustProxy: options.config.HTTP_TRUST_PROXY,
     genReqId: (request) => {
       const incoming = request.headers['x-request-id'];
@@ -63,6 +65,19 @@ export const buildApp = (options: AppOptions) => {
         .code(error.status)
         .type('application/problem+json')
         .send(problemFromError(error, request.id));
+      return;
+    }
+    // Error de transporte de Fastify por exceder `bodyLimit` (FR-009): se
+    // preserva el `413` como `problem+json` con código estable (FR-012).
+    if ((error as { statusCode?: unknown }).statusCode === 413) {
+      const problem: ProblemDetails = {
+        type: 'about:blank',
+        title: 'Payload Too Large',
+        status: 413,
+        code: 'PAYLOAD_TOO_LARGE',
+        instance: request.id,
+      };
+      void reply.code(413).type('application/problem+json').send(problem);
       return;
     }
     request.log.error({ err: error }, 'error no controlado');
