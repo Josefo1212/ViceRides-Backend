@@ -33,7 +33,15 @@ const bootstrap = async (): Promise<void> => {
   // Primera carga del RBAC **antes** de escuchar. Si falla, falla rápido
   // (exit ≠ 0) y no queda escuchando (FR-009, AC-014).
   try {
-    store.replace(await buildSnapshot(db, queries));
+    const snapshot = await buildSnapshot(db, queries);
+    store.replace(snapshot);
+    logger.info(
+      {
+        actionCount: snapshot.actionMap.size,
+        permissionCount: snapshot.permissionMethodMap.size,
+      },
+      'RBAC cargado en memoria',
+    );
   } catch (error) {
     logger.error({ err: error }, 'no se pudo cargar el RBAC en el arranque');
     await db.close();

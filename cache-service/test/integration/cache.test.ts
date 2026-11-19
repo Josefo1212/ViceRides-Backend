@@ -33,6 +33,36 @@ const startService = (env: Record<string, string>): ChildProcess =>
     stdio: ['ignore', 'ignore', 'ignore'],
   });
 
+/** Como `startService`, pero capturando el `stdout` (logs pino en JSON). */
+const startServiceCapturing = (env: Record<string, string>): ChildProcess =>
+  spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+    cwd: SERVICE_ROOT,
+    env: { ...process.env, CACHE_ADMIN_TOKEN: 'token-de-prueba', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+/** Espera a que la salida contenga un log JSON con `msg` (o falla por timeout). */
+const waitForLog = async (
+  output: () => string,
+  msg: string,
+  timeoutMs = 20_000,
+): Promise<Record<string, unknown>> => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    for (const line of output().split('\n')) {
+      if (line.trim().length === 0) continue;
+      try {
+        const parsed = JSON.parse(line) as Record<string, unknown>;
+        if (parsed.msg === msg) return parsed;
+      } catch {
+        // Línea no JSON (p. ej. de tsx): se ignora.
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`timeout esperando el log "${msg}"`);
+};
+
 /**
  * Integración de `cache-service` contra la BD de **desarrollo** (Neon), sin
  * contenedores (ADR-0001). Provisiona y limpia sus propios datos de RBAC; nunca
@@ -201,6 +231,30 @@ describe('carga del RBAC y salud (integración)', () => {
       child.kill('SIGTERM');
       expect(await exited).toBe(0);
     } finally {
+      if (child.exitCode === null) child.kill('SIGKILL');
+    }
+  }, 40_000);
+
+  it('AC-015: al arrancar registra el RBAC cargado en memoria con sus conteos', async () => {
+    let salida = '';
+    const child = startServiceCapturing({
+      HOST: '127.0.0.1',
+      PORT: '3099',
+      LOG_LEVEL: 'info',
+      CACHE_REFRESH_SECONDS: '0',
+    });
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: string) => {
+      salida += chunk;
+    });
+    try {
+      const log = await waitForLog(() => salida, 'RBAC cargado en memoria');
+      expect(log.actionCount).toBe(snapshot.actionMap.size);
+      expect(log.permissionCount).toBe(snapshot.permissionMethodMap.size);
+    } finally {
+      const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+      child.kill('SIGTERM');
+      await exited;
       if (child.exitCode === null) child.kill('SIGKILL');
     }
   }, 40_000);
