@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   bind,
@@ -67,5 +68,25 @@ describe('bo/Trips/loader', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+const TRIPS_QUERIES = fileURLToPath(new URL('../../src/bo/Trips/queries.yaml', import.meta.url));
+
+describe('bo/Trips/queries.yaml', () => {
+  it('FR-003: es válido y contiene las 8 consultas de zona', () => {
+    const catalog = loadQueryCatalog(TRIPS_QUERIES);
+    expect(Object.keys(catalog)).toEqual(
+      expect.arrayContaining([
+        'ListarZonas',
+        'ContarZonas',
+        'ObtenerZonaPorId',
+        'ObtenerCiudadPorId',
+        'ExisteOtraZonaConNombre',
+        'InsertarZona',
+        'ActualizarZona',
+        'ActualizarZonaActivo',
+      ]),
+    );
   });
 });

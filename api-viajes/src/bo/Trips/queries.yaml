@@ -1,0 +1,97 @@
+# Catálogo de sentencias SQL parametrizadas del subsistema Trips.
+#
+# Agrupa las consultas de la tabla `zona` (spec 011). `zona` es propiedad de
+# api-viajes; `ciudad` y `entidad_federal` son de auth-service y aquí solo se
+# LEEN (Art. 1.3): ninguna sentencia escribe en ellas.
+#
+# Formato:
+#   NOMBRE_DE_QUERY:
+#     description: "para qué sirve"        # opcional
+#     params: [nombre1, nombre2]           # en el orden de $1..$n
+#     sql: "SELECT ... WHERE col = $1"
+#
+# Nunca se concatena SQL: siempre parámetros por nombre (Art. 2.5). El loader
+# valida al arrancar que el `$n` más alto coincide con `params.length`.
+
+ListarZonas:
+  description: 'Zonas con su ciudad y estado (filtros opcionales, paginado)'
+  params: [ciudadId, activo, limite, desplazamiento]
+  sql: >-
+    SELECT z.id, z.nombre, z.ciudad_id,
+           c.nombre AS ciudad,
+           ef.id AS entidad_federal_id, ef.nombre AS entidad_federal,
+           z.activo, z.created_at, z.updated_at
+    FROM zona z
+    JOIN ciudad c           ON c.id = z.ciudad_id
+    JOIN entidad_federal ef ON ef.id = c.entidad_federal_id
+    WHERE ($1::int IS NULL OR z.ciudad_id = $1)
+      AND ($2::boolean IS NULL OR z.activo = $2)
+    ORDER BY ef.nombre, c.nombre, z.nombre
+    LIMIT $3 OFFSET $4
+
+ContarZonas:
+  description: 'Total de zonas con los mismos filtros (paginación)'
+  params: [ciudadId, activo]
+  sql: >-
+    SELECT count(*)::int AS total
+    FROM zona z
+    WHERE ($1::int IS NULL OR z.ciudad_id = $1)
+      AND ($2::boolean IS NULL OR z.activo = $2)
+
+ObtenerZonaPorId:
+  description: 'Zona con su ciudad y estado por id'
+  params: [zonaId]
+  sql: >-
+    SELECT z.id, z.nombre, z.ciudad_id,
+           c.nombre AS ciudad,
+           ef.id AS entidad_federal_id, ef.nombre AS entidad_federal,
+           z.activo, z.created_at, z.updated_at
+    FROM zona z
+    JOIN ciudad c           ON c.id = z.ciudad_id
+    JOIN entidad_federal ef ON ef.id = c.entidad_federal_id
+    WHERE z.id = $1
+    LIMIT 1
+
+ObtenerCiudadPorId:
+  description: 'Ciudad por id (solo lectura, para validar la FK al crear)'
+  params: [ciudadId]
+  sql: >-
+    SELECT id
+    FROM ciudad
+    WHERE id = $1
+    LIMIT 1
+
+ExisteOtraZonaConNombre:
+  description: 'Otra zona con el mismo nombre en la ciudad (edición)'
+  params: [ciudadId, nombre, zonaId]
+  sql: >-
+    SELECT id
+    FROM zona
+    WHERE ciudad_id = $1 AND nombre = $2 AND id <> $3
+    LIMIT 1
+
+InsertarZona:
+  description: 'Alta de una zona (activo y timestamps por defecto)'
+  params: [ciudadId, nombre]
+  sql: >-
+    INSERT INTO zona (ciudad_id, nombre)
+    VALUES ($1, $2)
+    RETURNING id
+
+ActualizarZona:
+  description: 'Renombra una zona y avanza updated_at'
+  params: [nombre, zonaId]
+  sql: >-
+    UPDATE zona
+    SET nombre = $1, updated_at = now()
+    WHERE id = $2
+    RETURNING id
+
+ActualizarZonaActivo:
+  description: 'Activa o desactiva una zona (baja lógica) y avanza updated_at'
+  params: [activo, zonaId]
+  sql: >-
+    UPDATE zona
+    SET activo = $1, updated_at = now()
+    WHERE id = $2
+    RETURNING id
