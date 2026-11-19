@@ -6,6 +6,9 @@ import { z } from 'zod';
  * Cada `action` pública DEBE tener aquí su esquema; una `action` sin esquema NO
  * se ejecuta (`validate` responde `500 INTERNAL_ERROR`).
  */
+/** Tipos de vehículo aceptados por la API (Art. 4.4). */
+const VEHICLE_TYPE = z.enum(['CAR', 'MOTORCYCLE', 'PICKUP']);
+
 export const actionSchemas = {
   /** Contexto de sesión del usuario autenticado (BO `Trips.Contexto.miContexto`). */
   GET_MY_CONTEXT: z.strictObject({}),
@@ -33,6 +36,62 @@ export const actionSchemas = {
   /** Activa o desactiva una zona, baja lógica (BO `Trips.Zona.cambiarEstadoZona`). */
   SET_ZONE_ACTIVE: z.strictObject({
     zoneId: z.int().positive(),
+    isActive: z.boolean(),
+  }),
+
+  /** Listado paginado de conductores con filtros opcionales (BO `Fleet.Conductor.listarConductores`). */
+  LIST_DRIVERS: z.strictObject({
+    isActive: z.boolean().optional(),
+    isAvailable: z.boolean().optional(),
+    vehicleType: VEHICLE_TYPE.optional(),
+    page: z.int().positive().max(100_000).optional(),
+    pageSize: z.int().positive().max(100).optional(),
+  }),
+
+  /** Alta de un conductor para un usuario existente (BO `Fleet.Conductor.crearConductor`). */
+  CREATE_DRIVER: z.strictObject({
+    userId: z.uuid(),
+    license: z.string().trim().min(1).max(30),
+  }),
+
+  /** Edita la licencia o la disponibilidad de un conductor (BO `Fleet.Conductor.editarConductor`). */
+  EDIT_DRIVER: z.strictObject({
+    driverId: z.uuid(),
+    license: z.string().trim().min(1).max(30).optional(),
+    isAvailable: z.boolean().optional(),
+  }),
+
+  /** Activa o desactiva un conductor, baja lógica (BO `Fleet.Conductor.cambiarEstadoConductor`). */
+  SET_DRIVER_ACTIVE: z.strictObject({
+    driverId: z.uuid(),
+    isActive: z.boolean(),
+  }),
+
+  /** Alta del vehículo 1:1 de un conductor (BO `Fleet.Vehiculo.crearVehiculo`). */
+  CREATE_VEHICLE: z.strictObject({
+    driverId: z.uuid(),
+    brand: z.string().trim().min(1).max(40),
+    model: z.string().trim().min(1).max(50),
+    year: z.int().min(1980).max(2100),
+    plate: z.string().trim().min(1).max(15),
+    color: z.string().trim().min(1).max(30),
+    vehicleType: VEHICLE_TYPE,
+  }),
+
+  /** Edita los datos del vehículo de un conductor (BO `Fleet.Vehiculo.editarVehiculo`). */
+  EDIT_VEHICLE: z.strictObject({
+    vehicleId: z.uuid(),
+    brand: z.string().trim().min(1).max(40).optional(),
+    model: z.string().trim().min(1).max(50).optional(),
+    year: z.int().min(1980).max(2100).optional(),
+    plate: z.string().trim().min(1).max(15).optional(),
+    color: z.string().trim().min(1).max(30).optional(),
+    vehicleType: VEHICLE_TYPE.optional(),
+  }),
+
+  /** Activa o desactiva un vehículo, baja lógica (BO `Fleet.Vehiculo.cambiarEstadoVehiculo`). */
+  SET_VEHICLE_ACTIVE: z.strictObject({
+    vehicleId: z.uuid(),
     isActive: z.boolean(),
   }),
 } as const;
