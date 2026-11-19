@@ -30,6 +30,8 @@ export interface AuthRoutesOptions {
   readonly logger: Logger;
   readonly cookie: CookieSettings;
   readonly refreshTtlMs: number;
+  /** `max-age` del `Cache-Control` del JWKS en segundos (FR-011). */
+  readonly jwksMaxAgeSeconds: number;
 }
 
 const BEARER = /^Bearer\s+(.+)$/i;
@@ -146,5 +148,9 @@ export const authRoutes = async (
     return reply.code(200).send({ ok: true, data: { loggedOut: true } });
   });
 
-  app.get('/.well-known/jwks.json', async () => options.jwt.jwks());
+  app.get('/.well-known/jwks.json', async (_request, reply) => {
+    // Los consumidores pueden cachear el JWKS; el documento no cambia (FR-011).
+    void reply.header('Cache-Control', `public, max-age=${options.jwksMaxAgeSeconds}`);
+    return options.jwt.jwks();
+  });
 };

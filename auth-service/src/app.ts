@@ -183,6 +183,7 @@ export const buildApp = (options: AppOptions) => {
       secure: options.config.COOKIE_SECURE,
     },
     refreshTtlMs: options.config.REFRESH_TOKEN_TTL_DIAS * 24 * 60 * 60 * 1000,
+    jwksMaxAgeSeconds: options.config.ACCESS_TOKEN_TTL_MIN * 60,
   });
 
   return app;
