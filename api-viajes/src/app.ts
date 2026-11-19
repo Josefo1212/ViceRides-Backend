@@ -1,0 +1,135 @@
+import Fastify from 'fastify';
+import type { Config } from './config/env.js';
+import type { Database } from './database/Database.js';
+import { schemaFor } from './dtos/actions.js';
+import { ErrorNegocio } from './errors/ErrorNegocio.js';
+import { createAuthClient, type AuthClient } from './grpc/AuthClient.js';
+import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
+import type { Logger } from './lib/logger.js';
+import { problemFromError, type ProblemDetails } from './lib/problem.js';
+import { resolveRequestId } from './lib/requestId.js';
+import { routes } from './routes/routes.js';
+import { createSecurity, type Security } from './security/Security.js';
+import { createJwtVerifier, type JwtVerifier } from './services/JwtVerifier.js';
+
+export interface AppOptions {
+  readonly config: Config;
+  readonly db: Database;
+  readonly logger: Logger;
+  /** Permite inyectar el motor en las pruebas. */
+  readonly security?: Security;
+  /** Permite inyectar el cliente de `cache-service` en las pruebas (T-006). */
+  readonly cache?: CacheClient;
+  /** Permite inyectar el cliente de `auth-service` en las pruebas (T-007). */
+  readonly auth?: AuthClient;
+  /** Permite inyectar el verificador (con JWKS de prueba) en las pruebas. */
+  readonly jwtVerifier?: JwtVerifier;
+}
+
+/**
+ * Composition root de `api-viajes` (Art. 4.2, 7.2).
+ *
+ * `buildApp` es **síncrono**: no toca la red. La carga del JWKS ocurre en
+ * `index.ts` (`jwtVerifier.load()`) antes de `listen`, de modo que el arranque
+ * falla rápido (Q3) y `/readyz` refleja el estado real. Las pruebas inyectan
+ * `security`, `cache`, `auth` y `jwtVerifier`.
+ */
+export const buildApp = (options: AppOptions) => {
+  const app = Fastify({
+    loggerInstance: options.logger,
+    // Endurecimiento HTTP (FR-021): límites y timeouts explícitos, y
+    // `trustProxy` para resolver la IP real tras el gateway (Art. 1.2).
+    bodyLimit: options.config.HTTP_BODY_LIMIT_BYTES,
+    requestTimeout: options.config.HTTP_REQUEST_TIMEOUT_MS,
+    connectionTimeout: options.config.HTTP_CONNECTION_TIMEOUT_MS,
+    keepAliveTimeout: options.config.HTTP_KEEPALIVE_TIMEOUT_MS,
+    // Fastify 5 deprecó el `maxParamLength` de nivel superior; el valor vive en
+    // `routerOptions` (mismo efecto, sin aviso FSTDEP022).
+    routerOptions: { maxParamLength: options.config.HTTP_MAX_PARAM_LENGTH },
+    trustProxy: options.config.HTTP_TRUST_PROXY,
+    genReqId: (request) => {
+      const incoming = request.headers['x-request-id'];
+      return resolveRequestId(typeof incoming === 'string' ? incoming : undefined);
+    },
+  });
+
+  app.decorateRequest('userContext', undefined);
+  app.decorateRequest('accessClaims', undefined);
+  app.decorateRequest('actionDescriptor', undefined);
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ErrorNegocio) {
+      void reply
+        .code(error.status)
+        .type('application/problem+json')
+        .send(problemFromError(error, request.id));
+      return;
+    }
+    // Error de transporte de Fastify por exceder `bodyLimit` (FR-021): se
+    // preserva el `413` como `problem+json` con código estable.
+    if ((error as { statusCode?: unknown }).statusCode === 413) {
+      const problem: ProblemDetails = {
+        type: 'about:blank',
+        title: 'Payload Too Large',
+        status: 413,
+        code: 'PAYLOAD_TOO_LARGE',
+        instance: request.id,
+      };
+      void reply.code(413).type('application/problem+json').send(problem);
+      return;
+    }
+    request.log.error({ err: error }, 'error no controlado');
+    const problem: ProblemDetails = {
+      type: 'about:blank',
+      title: 'Internal Server Error',
+      status: 500,
+      code: 'INTERNAL_ERROR',
+    };
+    void reply.code(500).type('application/problem+json').send(problem);
+  });
+
+  app.setNotFoundHandler((request, reply) => {
+    void reply
+      .code(404)
+      .type('application/problem+json')
+      .send(problemFromError(ErrorNegocio.notFound(), request.id));
+  });
+
+  const security = options.security ?? createSecurity({ db: options.db });
+  const cache =
+    options.cache ??
+    createCacheClient({
+      address: options.config.CACHE_GRPC_ADDRESS,
+      timeoutMs: options.config.CACHE_GRPC_TIMEOUT_MS,
+    });
+  const auth =
+    options.auth ??
+    createAuthClient({
+      address: options.config.AUTH_GRPC_ADDRESS,
+      timeoutMs: options.config.AUTH_GRPC_TIMEOUT_MS,
+    });
+  const jwtVerifier =
+    options.jwtVerifier ??
+    createJwtVerifier({
+      auth,
+      alg: options.config.JWT_ALG,
+      issuer: options.config.JWT_ISSUER,
+      audience: options.config.JWT_AUDIENCE,
+    });
+
+  app.decorate('security', security);
+  app.decorate('cache', cache);
+  app.decorate('auth', auth);
+  app.decorate('jwtVerifier', jwtVerifier);
+
+  void app.register(routes, {
+    db: options.db,
+    security,
+    jwtVerifier,
+    cache,
+    logger: options.logger,
+    schemaFor,
+  });
+
+  return app;
+};
