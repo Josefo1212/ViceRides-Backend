@@ -1,0 +1,71 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  bind,
+  loadQueryCatalog,
+  parseQueryCatalog,
+  requireQuery,
+} from '../../src/bo/Trips/loader.js';
+
+/**
+ * FR-002: `bo/Trips/loader.ts` carga y valida el catálogo del subsistema con Zod
+ * (Art. 2.5). Es la copia del patrón de `auth-service`; aquí se prueba el
+ * comportamiento genérico (el `queries.yaml` real se valida en T-002).
+ */
+describe('bo/Trips/loader', () => {
+  it('acepta un catálogo vacío', () => {
+    expect(parseQueryCatalog('')).toEqual({});
+  });
+
+  it('valida una consulta con parámetros y descripción opcional', () => {
+    const catalog = parseQueryCatalog(
+      'ObtenerZona:\n  description: "por id"\n  sql: "SELECT 1 WHERE id = $1"\n  params: [id]\n',
+    );
+    expect(catalog.ObtenerZona?.sql).toContain('SELECT 1');
+    expect(catalog.ObtenerZona?.params).toEqual(['id']);
+    expect(catalog.ObtenerZona?.description).toBe('por id');
+  });
+
+  it('rechaza un catálogo con forma inválida', () => {
+    expect(() => parseQueryCatalog('Rota:\n  params: [id]\n')).toThrowError();
+  });
+
+  it('rechaza un $n que no cuadra con params', () => {
+    expect(() =>
+      parseQueryCatalog('Mala:\n  sql: "SELECT 1 WHERE id = $2"\n  params: [id]\n'),
+    ).toThrowError(/Mala/);
+    expect(() =>
+      parseQueryCatalog('Mala:\n  sql: "SELECT 1 WHERE id = $1 AND x = $2"\n  params: [id]\n'),
+    ).toThrowError(/Mala/);
+  });
+
+  it('bind ordena los valores por el nombre declarado y falla si falta uno', () => {
+    const catalog = parseQueryCatalog(
+      'Inserta:\n  sql: "INSERT INTO t (a, b) VALUES ($1, $2)"\n  params: [a, b]\n',
+    );
+    const definition = catalog.Inserta;
+    expect(definition).toBeDefined();
+    expect(bind(definition!, { b: 2, a: 1 })).toEqual([1, 2]);
+    expect(() => bind(definition!, { a: 1 })).toThrowError(/b/);
+  });
+
+  it('requireQuery devuelve la definición o falla si falta', () => {
+    const catalog = parseQueryCatalog('Uno:\n  sql: "SELECT 1"\n');
+    expect(requireQuery(catalog, 'Uno').sql).toBe('SELECT 1');
+    expect(() => requireQuery(catalog, 'Dos')).toThrowError(/Dos/);
+  });
+
+  it('loadQueryCatalog lee y valida un archivo del disco', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vr-loader-'));
+    const file = join(dir, 'queries.yaml');
+    writeFileSync(file, 'Uno:\n  sql: "SELECT 1 WHERE id = $1"\n  params: [id]\n');
+    try {
+      const catalog = loadQueryCatalog(file);
+      expect(catalog.Uno?.params).toEqual(['id']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
