@@ -9,6 +9,10 @@ import {
   parseQueryCatalog,
   requireQuery,
 } from '../../src/bo/Trips/loader.js';
+import {
+  parseQueryCatalog as parseFleetCatalog,
+  requireQuery as fleetRequireQuery,
+} from '../../src/bo/Fleet/loader.js';
 
 /**
  * FR-002: `bo/Trips/loader.ts` carga y valida el catálogo del subsistema con Zod
@@ -72,6 +76,25 @@ describe('bo/Trips/loader', () => {
 });
 
 const TRIPS_QUERIES = fileURLToPath(new URL('../../src/bo/Trips/queries.yaml', import.meta.url));
+
+describe('bo/Fleet/loader', () => {
+  it('valida un catálogo igual que el de Trips (copia por subsistema)', () => {
+    const catalog = parseFleetCatalog(
+      'ObtenerVehiculo:\n  sql: "SELECT 1 WHERE id = $1"\n  params: [id]\n',
+    );
+    expect(catalog.ObtenerVehiculo?.params).toEqual(['id']);
+  });
+
+  it('rechaza un $n que no cuadra con params', () => {
+    expect(() =>
+      parseFleetCatalog('Mala:\n  sql: "SELECT 1 WHERE id = $2"\n  params: [id]\n'),
+    ).toThrowError(/Mala/);
+  });
+
+  it('requireQuery nombra el catálogo de Fleet', () => {
+    expect(() => fleetRequireQuery(parseFleetCatalog(''), 'Ausente')).toThrowError(/Fleet/);
+  });
+});
 
 describe('bo/Trips/queries.yaml', () => {
   it('FR-003: es válido y contiene las 8 consultas de zona', () => {
