@@ -1,12 +1,87 @@
+import { buildApp } from './app.js';
+import { ConfigError, loadConfig, type Config } from './config/env.js';
+import { Database } from './database/Database.js';
+import { createLogger } from './lib/logger.js';
+
 /**
- * Punto de entrada de `api-viajes`.
+ * Arranque de `api-viajes` (FR-020, Art. 7.2, 7.5).
  *
- * Esqueleto del proyecto (T-001): el arranque real (config, `Database`,
- * `buildApp`, `refreshBo()` y carga del JWKS) llega en T-014. Aquí solo se deja
- * un punto de entrada válido para que `tsc` y `pnpm run start` funcionen.
+ * Orden: `loadConfig` (fail-fast) → `Database` → `buildApp` → `refreshBo()` →
+ * `jwtVerifier.load()` (Q3: si el JWKS no carga, se cierra todo y `exit(1)`) →
+ * `listen`. `SIGTERM`/`SIGINT` cierran HTTP, los canales gRPC y el pool, y salen
+ * con `0`. No hay servidor gRPC ni par de claves propio.
  */
-const main = (): void => {
-  console.log('[api-viajes] esqueleto listo (arranque real en T-014)');
+const bootstrap = async (): Promise<void> => {
+  let config: Config;
+  try {
+    config = loadConfig();
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      // Se nombra la variable problemática, nunca su valor (FR-002).
+      console.error(`[api-viajes] ${error.message}`);
+      process.exit(1);
+    }
+    throw error;
+  }
+
+  const logger = createLogger({ level: config.LOG_LEVEL, serviceName: config.SERVICE_NAME });
+  const db = new Database(config);
+  const app = buildApp({ config, db, logger });
+
+  // Motor de reflexión antes de escuchar (Art. 4.5). El RBAC y las revocaciones
+  // viven en `cache-service`, así que no se cargan cachés aquí.
+  try {
+    app.security.refreshBo();
+  } catch (error) {
+    logger.error({ err: error }, 'no se pudo cargar el motor de seguridad');
+    await app.close();
+    app.cache.close();
+    app.auth.close();
+    await db.close();
+    process.exit(1);
+  }
+
+  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+    logger.info({ signal }, 'apagando servicio');
+    try {
+      await app.close();
+      app.cache.close();
+      app.auth.close();
+      await db.close();
+      process.exit(0);
+    } catch (error) {
+      logger.error({ err: error }, 'error durante el apagado');
+      process.exit(1);
+    }
+  };
+
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+
+  // Fail-fast (Q3): sin JWKS no se puede verificar ningún token; se cierra y se
+  // sale con 1 en vez de arrancar en un estado degradado.
+  try {
+    await app.jwtVerifier.load();
+  } catch (error) {
+    logger.error({ err: error }, 'no se pudo cargar el JWKS de auth-service');
+    await app.close();
+    app.cache.close();
+    app.auth.close();
+    await db.close();
+    process.exit(1);
+  }
+
+  try {
+    const address = await app.listen({ host: config.HOST, port: config.PORT });
+    logger.info({ address }, 'api-viajes escuchando');
+  } catch (error) {
+    logger.error({ err: error }, 'no se pudo iniciar el servidor');
+    await app.close();
+    app.cache.close();
+    app.auth.close();
+    await db.close();
+    process.exit(1);
+  }
 };
 
-main();
+void bootstrap();
