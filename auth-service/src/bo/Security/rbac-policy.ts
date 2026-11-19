@@ -39,10 +39,12 @@ export const METODOS_CRITICOS: ReadonlySet<string> = new Set([
 
 /**
  * Permisos base de todo perfil (incluidos los nuevos, FR-005): ver el propio
- * perfil y activar/desactivar los perfiles auto-asignables (HU-005).
+ * perfil, ver su menú (spec 009) y activar/desactivar los perfiles
+ * auto-asignables (HU-005).
  */
 export const PERMISOS_BASE: readonly string[] = [
   'GET_MY_PROFILE',
+  'GET_MY_MENU',
   'ACTIVATE_MY_PROFILE',
   'DEACTIVATE_MY_PROFILE',
 ];

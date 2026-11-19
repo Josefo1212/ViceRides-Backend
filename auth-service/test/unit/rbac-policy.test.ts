@@ -61,7 +61,12 @@ describe('bo/Security/rbac-policy', () => {
     expect([...PERMISOS_BASE].sort()).toEqual([
       'ACTIVATE_MY_PROFILE',
       'DEACTIVATE_MY_PROFILE',
+      'GET_MY_MENU',
       'GET_MY_PROFILE',
     ]);
+  });
+
+  it('AC-008 (009): GET_MY_MENU es un permiso base', () => {
+    expect(PERMISOS_BASE).toContain('GET_MY_MENU');
   });
 });
