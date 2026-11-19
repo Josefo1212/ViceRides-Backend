@@ -145,6 +145,37 @@ Table auth.refresh_token {
 }
 
 // ==========================================================
+// SCHEMA auth — Auditoría de seguridad (append-only)
+// ==========================================================
+
+Table auth.auditoria {
+  id uuid [pk, default: `gen_random_uuid()`]
+  evento varchar(40) [not null, note: 'Nombre estable del evento: AUTH_LOGIN, RBAC_DENIED, …']
+  resultado varchar(10) [not null, note: 'CHECK IN (success, failure)']
+  usuario_id uuid [ref: > auth.usuario.id, note: 'Actor. ON DELETE SET NULL']
+  actor_hash char(64) [note: 'SHA-256 hex del identificador. Solo en AUTH_LOGIN_FAILED; nunca email en claro']
+  accion varchar(80) [note: 'action RBAC (RBAC_*)']
+  motivo varchar(40) [note: 'reason/code estable: REVOKED, FORBIDDEN, …']
+  objetivo_usuario_id uuid [ref: > auth.usuario.id, note: 'Usuario objetivo. ON DELETE SET NULL']
+  objetivo_perfil_id int [note: 'perfil.id objetivo']
+  ip varchar(45) [note: 'IP real del cliente (IPv4/IPv6)']
+  request_id varchar(64) [note: 'x-request-id correlacionable']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    usuario_id
+    evento
+    created_at
+  }
+
+  Note: '''
+  Append-only (spec 008): solo INSERT desde el BO Auditoria.Evento; nunca UPDATE
+  ni DELETE. Sin triggers ni updated_at. ON DELETE SET NULL en las FK para no
+  perder historia. Añadida por la migración auth-service/db/migrations/004.
+  '''
+}
+
+// ==========================================================
 // SCHEMA auth — RBAC (Subsistema_Clase_metodo_perfilId)
 // ==========================================================
 
@@ -358,6 +389,10 @@ TableGroup Auth_RBAC [color: #9B59B6] {
   auth.metodo
   auth.permiso_opcion
   auth.permiso_metodo
+}
+
+TableGroup Auth_Auditoria [color: #E74C3C] {
+  auth.auditoria
 }
 
 TableGroup Viajes_Operacion [color: #2ECC71] {
