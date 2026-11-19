@@ -11,9 +11,11 @@ import { describe, expect, it } from 'vitest';
  * Requisitos previos:
  *   1. `auth-service` en marcha (HTTP `:3001`, gRPC `:50051`).
  *   2. `cache-service` en marcha (gRPC `:50052`).
- *   3. `auth-service/db/migrations/006_trips_actions.sql` aplicada y el RBAC
- *      recargado en `cache-service` (`ReloadPermissions` o reinicio); si no,
- *      `GET_MY_CONTEXT` responde `403 UNKNOWN_ACTION`.
+ *   3. Migraciones aplicadas: `auth-service` `006_trips_actions.sql` y
+ *      `007_zona_actions.sql`, y `api-viajes` `001_zona_campos.sql`
+ *      (`pnpm run db:migrate` en cada servicio), con el RBAC recargado en
+ *      `cache-service` (`ReloadPermissions` o reinicio); si no, las `actions`
+ *      responden `403 UNKNOWN_ACTION`.
  *   4. `api-viajes` en marcha (`pnpm run dev` o `pnpm run build && pnpm start`).
  *
  * Uso:
@@ -29,23 +31,30 @@ const VIAJES_HTTP = process.env.SMOKE_VIAJES_HTTP ?? 'http://127.0.0.1:3002';
 const IDENTIFIER = process.env.SMOKE_IDENTIFIER ?? 'admin_prueba@example.com';
 const PASSWORD = process.env.SMOKE_PASSWORD ?? 'Password123';
 
-describe.skipIf(!RUN)('humo manual: login real + POST /execute GET_MY_CONTEXT', () => {
-  it('obtiene el token en auth-service y ejecuta la action en api-viajes', async () => {
-    const login = await fetch(`${AUTH_HTTP}/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ identifier: IDENTIFIER, password: PASSWORD }),
-    });
-    expect(login.status).toBe(200);
-    const accessToken = ((await login.json()) as { data: { accessToken: string } }).data
-      .accessToken;
-    expect(typeof accessToken).toBe('string');
+const login = async (): Promise<string> => {
+  const response = await fetch(`${AUTH_HTTP}/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ identifier: IDENTIFIER, password: PASSWORD }),
+  });
+  expect(response.status).toBe(200);
+  const accessToken = ((await response.json()) as { data: { accessToken: string } }).data
+    .accessToken;
+  expect(typeof accessToken).toBe('string');
+  return accessToken;
+};
 
-    const execute = await fetch(`${VIAJES_HTTP}/execute`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ action: 'GET_MY_CONTEXT', params: {} }),
-    });
+const ejecutar = async (accessToken: string, action: string, params: Record<string, unknown>) =>
+  fetch(`${VIAJES_HTTP}/execute`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ action, params }),
+  });
+
+describe.skipIf(!RUN)('humo manual: login real + POST /execute', () => {
+  it('GET_MY_CONTEXT devuelve el contexto del usuario', async () => {
+    const accessToken = await login();
+    const execute = await ejecutar(accessToken, 'GET_MY_CONTEXT', {});
     expect(execute.status).toBe(200);
     const body = (await execute.json()) as {
       ok: boolean;
@@ -54,5 +63,20 @@ describe.skipIf(!RUN)('humo manual: login real + POST /execute GET_MY_CONTEXT', 
     expect(body.ok).toBe(true);
     expect(body.data.email).toBe(IDENTIFIER);
     expect(body.data.profiles.length).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('LIST_ZONES devuelve la página de zonas (migraciones 001 y 007 aplicadas)', async () => {
+    const accessToken = await login();
+    const execute = await ejecutar(accessToken, 'LIST_ZONES', { page: 1, pageSize: 5 });
+    expect(execute.status).toBe(200);
+    const body = (await execute.json()) as {
+      ok: boolean;
+      data: { items: unknown[]; page: number; pageSize: number; total: number };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.data.page).toBe(1);
+    expect(body.data.pageSize).toBe(5);
+    expect(Array.isArray(body.data.items)).toBe(true);
+    expect(typeof body.data.total).toBe('number');
   }, 30_000);
 });
