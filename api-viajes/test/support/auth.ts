@@ -5,13 +5,18 @@ import type { AuthClient } from '../../src/grpc/AuthClient.js';
 import {
   loadAuthProto,
   type GetJwksResponse,
+  type GetPersonasContextRequest,
+  type GetPersonasContextResponse,
   type GetUserContextRequest,
   type GetUserContextResponse,
+  type PersonaContext,
 } from '../../src/grpc/authProto.js';
 
 /** Usuario servido por el doble de `auth-service`. */
 export interface AuthDoubleUser {
   readonly email: string;
+  readonly personaId?: string;
+  readonly fullName?: string;
   readonly ciudadId?: number;
   readonly ciudad?: string;
   readonly entidadFederal?: string;
@@ -66,6 +71,8 @@ const notFound = (userId: string): GetUserContextResponse => ({
   entidadFederal: '',
   active: false,
   profiles: [],
+  personaId: '',
+  fullName: '',
 });
 
 /**
@@ -110,13 +117,44 @@ export const startAuthDouble = async (options: AuthDoubleOptions = {}): Promise<
       entidadFederal: user.entidadFederal ?? 'Entidad de prueba',
       active: user.active ?? true,
       profiles: user.profiles ?? [],
+      personaId: user.personaId ?? '',
+      fullName: user.fullName ?? '',
     });
+  };
+
+  // Índice por `personaId` para el RPC en lote (una identidad por persona).
+  const personas = new Map<string, { userId: string; user: AuthDoubleUser }>();
+  for (const [userId, user] of users) {
+    if (user.personaId !== undefined) personas.set(user.personaId, { userId, user });
+  }
+
+  const getPersonasContext: UnaryHandler<GetPersonasContextRequest, GetPersonasContextResponse> = (
+    call,
+    callback,
+  ) => {
+    const personaIds = call.request.personaIds ?? [];
+    const resolved: PersonaContext[] = personaIds.map((personaId) => {
+      const entry = personas.get(personaId);
+      if (entry === undefined) {
+        return { found: false, personaId, userId: '', email: '', fullName: '', active: false };
+      }
+      return {
+        found: true,
+        personaId,
+        userId: entry.userId,
+        email: entry.user.email,
+        fullName: entry.user.fullName ?? '',
+        active: entry.user.active ?? true,
+      };
+    });
+    callback(null, { personas: resolved });
   };
 
   const server = new grpc.Server();
   server.addService(loadAuthProto().serviceDefinition, {
     GetJwks: getJwks,
     GetUserContext: getUserContext,
+    GetPersonasContext: getPersonasContext,
   });
 
   const port = await new Promise<number>((resolvePort, reject) => {
@@ -176,6 +214,16 @@ export const createFakeAuthClient = (jwksJson = '{"keys":[]}'): FakeAuthClient =
       return { jwksJson: result };
     },
     getUserContext: async (input) => notFound(input.userId),
+    getPersonasContext: async (input) => ({
+      personas: input.personaIds.map((personaId) => ({
+        found: false,
+        personaId,
+        userId: '',
+        email: '',
+        fullName: '',
+        active: false,
+      })),
+    }),
     close: () => {
       closed = true;
     },

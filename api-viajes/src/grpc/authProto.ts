@@ -43,6 +43,25 @@ export interface GetUserContextResponse {
   entidadFederal: string;
   active: boolean;
   profiles: Profile[];
+  personaId: string;
+  fullName: string;
+}
+
+export interface GetPersonasContextRequest {
+  personaIds: string[];
+}
+
+export interface PersonaContext {
+  found: boolean;
+  personaId: string;
+  userId: string;
+  email: string;
+  fullName: string;
+  active: boolean;
+}
+
+export interface GetPersonasContextResponse {
+  personas: PersonaContext[];
 }
 
 /** Mensaje vacío: `Record<string, never>` en vez de una interfaz vacía. */
