@@ -1,6 +1,7 @@
 import * as grpc from '@grpc/grpc-js';
 import type { ContextoUsuario, Usuario } from '../bo/Session/Usuario.js';
 import type { Logger } from '../lib/logger.js';
+import { resolveRequestId } from '../lib/requestId.js';
 import type { JwtService } from '../services/JwtService.js';
 import {
   type GetJwksRequest,
@@ -23,6 +24,15 @@ export type AuthHandlers = {
 };
 
 const isBlank = (value: string): boolean => value.trim() === '';
+
+/**
+ * `x-request-id` correlacionable de la metadata gRPC (Art. 7.3): se acepta si es
+ * una cadena válida y, si falta o no lo es, se genera un uuid (FR-013).
+ */
+const requestIdDe = (metadata: grpc.Metadata): string => {
+  const raw = metadata.get('x-request-id')[0];
+  return resolveRequestId(typeof raw === 'string' ? raw : undefined);
+};
 
 /** Respuesta para un usuario inexistente (FR-006): `found = false`, resto vacío. */
 const notFound = (userId: string): GetUserContextResponse => ({
@@ -61,16 +71,19 @@ export const createHandlers = (deps: HandlerDeps): AuthHandlers => {
 
   const rejectInternal = <Res>(
     rpc: string,
+    requestId: string,
     error: unknown,
     callback: grpc.sendUnaryData<Res>,
   ): void => {
-    deps.logger.error({ err: error, rpc }, 'fallo al atender un RPC de identidad');
+    deps.logger.error({ err: error, rpc, requestId }, 'fallo al atender un RPC de identidad');
     callback({ code: grpc.status.INTERNAL, message: 'internal error' });
   };
 
   return {
     GetUserContext: async (call, callback) => {
+      const requestId = requestIdDe(call.metadata);
       const { userId } = call.request;
+      deps.logger.debug({ rpc: 'GetUserContext', requestId }, 'RPC GetUserContext');
       if (isBlank(userId)) {
         rejectInvalid(callback);
         return;
@@ -79,16 +92,18 @@ export const createHandlers = (deps: HandlerDeps): AuthHandlers => {
         const contexto = await deps.usuario.obtenerContexto(userId);
         callback(null, contexto === undefined ? notFound(userId) : toResponse(contexto));
       } catch (error) {
-        rejectInternal('GetUserContext', error, callback);
+        rejectInternal('GetUserContext', requestId, error, callback);
       }
     },
 
-    GetJwks: async (_call, callback) => {
+    GetJwks: async (call, callback) => {
+      const requestId = requestIdDe(call.metadata);
+      deps.logger.debug({ rpc: 'GetJwks', requestId }, 'RPC GetJwks');
       try {
         const jwks = await deps.jwt.jwks();
         callback(null, { jwksJson: JSON.stringify(jwks) });
       } catch (error) {
-        rejectInternal('GetJwks', error, callback);
+        rejectInternal('GetJwks', requestId, error, callback);
       }
     },
   };
