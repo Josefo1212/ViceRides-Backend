@@ -5,6 +5,7 @@ import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
 import { createAuthClient, type AuthClient } from './grpc/AuthClient.js';
 import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
+import { setIdentityPort } from './lib/identity.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
 import { resolveRequestId } from './lib/requestId.js';
@@ -116,6 +117,36 @@ export const buildApp = (options: AppOptions) => {
       issuer: options.config.JWT_ISSUER,
       audience: options.config.JWT_AUDIENCE,
     });
+
+  // Puerto de identidad (spec 012): los BO resuelven `persona`/`usuario` por
+  // gRPC (Art. 1.2, 1.3) sin importar `grpc/` (Art. 5.2). Solo lectura: mapea el
+  // contrato al `PersonaContext` local y descarta lo no encontrado.
+  setIdentityPort({
+    getUserContext: async (userId) => {
+      const response = await auth.getUserContext({ userId });
+      if (!response.found) return undefined;
+      return {
+        found: true,
+        personaId: response.personaId,
+        userId: response.userId,
+        email: response.email,
+        fullName: response.fullName,
+        active: response.active,
+      };
+    },
+    getPersonasContext: async (personaIds) => {
+      const { personas } = await auth.getPersonasContext({ personaIds });
+      return personas
+        .filter((persona) => persona.found)
+        .map((persona) => ({
+          personaId: persona.personaId,
+          userId: persona.userId,
+          email: persona.email,
+          fullName: persona.fullName,
+          active: persona.active,
+        }));
+    },
+  });
 
   app.decorate('security', security);
   app.decorate('cache', cache);
