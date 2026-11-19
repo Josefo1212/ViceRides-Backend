@@ -10,6 +10,7 @@ import {
   requireQuery,
 } from '../../src/bo/Trips/loader.js';
 import {
+  loadQueryCatalog as fleetLoadQueryCatalog,
   parseQueryCatalog as parseFleetCatalog,
   requireQuery as fleetRequireQuery,
 } from '../../src/bo/Fleet/loader.js';
@@ -111,5 +112,46 @@ describe('bo/Trips/queries.yaml', () => {
         'ActualizarZonaActivo',
       ]),
     );
+  });
+});
+
+const FLEET_QUERIES = fileURLToPath(new URL('../../src/bo/Fleet/queries.yaml', import.meta.url));
+
+describe('bo/Fleet/queries.yaml', () => {
+  it('FR-002: es válido y contiene exactamente las 13 consultas de flota', () => {
+    const catalog = fleetLoadQueryCatalog(FLEET_QUERIES);
+    expect(Object.keys(catalog)).toEqual(
+      expect.arrayContaining([
+        'ListarConductores',
+        'ContarConductores',
+        'ObtenerConductorPorId',
+        'ExisteConductorParaPersona',
+        'InsertarConductor',
+        'ActualizarConductor',
+        'ActualizarConductorActivo',
+        'ObtenerVehiculoPorId',
+        'ExisteVehiculoParaConductor',
+        'ExisteOtraPlaca',
+        'InsertarVehiculo',
+        'ActualizarVehiculo',
+        'ActualizarVehiculoActivo',
+      ]),
+    );
+    expect(Object.keys(catalog)).toHaveLength(13);
+  });
+
+  it('FR-002: el listado usa LEFT JOIN vehiculo y filtros opcionales por cast', () => {
+    const catalog = fleetLoadQueryCatalog(FLEET_QUERIES);
+    const listar = catalog.ListarConductores;
+    expect(listar?.sql).toContain('LEFT JOIN vehiculo');
+    expect(listar?.sql).toContain('$1::boolean IS NULL');
+    expect(listar?.sql).toContain('$3::tipo_vehiculo_enum IS NULL');
+    expect(listar?.params).toEqual([
+      'activo',
+      'disponible',
+      'tipoVehiculo',
+      'limite',
+      'desplazamiento',
+    ]);
   });
 });

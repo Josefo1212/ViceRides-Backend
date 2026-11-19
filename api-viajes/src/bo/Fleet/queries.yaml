@@ -1,0 +1,148 @@
+# Catálogo de sentencias SQL parametrizadas del subsistema Fleet.
+#
+# Agrupa las consultas de las tablas `conductor` y `vehiculo` (spec 012). Ambas
+# son propiedad de api-viajes; la identidad de la persona (`persona`/`usuario`)
+# NO se lee aquí: llega por gRPC desde auth-service (Art. 1.2, 1.3). Ninguna
+# sentencia hace SELECT sobre tablas ajenas ni DELETE (baja lógica, Art. 2.4).
+#
+# Formato:
+#   NOMBRE_DE_QUERY:
+#     description: "para qué sirve"        # opcional
+#     params: [nombre1, nombre2]           # en el orden de $1..$n
+#     sql: "SELECT ... WHERE col = $1"
+#
+# Nunca se concatena SQL: siempre parámetros por nombre (Art. 2.5). El loader
+# valida al arrancar que el `$n` más alto coincide con `params.length`. Los
+# filtros opcionales usan el patrón `($n::tipo IS NULL OR col = $n)`.
+
+ListarConductores:
+  description: 'Conductores con su vehículo 1:1 (filtros opcionales, paginado)'
+  params: [activo, disponible, tipoVehiculo, limite, desplazamiento]
+  sql: >-
+    SELECT c.id, c.persona_id, c.licencia, c.disponible, c.activo,
+           c.calificacion_promedio, c.created_at, c.updated_at,
+           v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placa, v.color,
+           v.tipo_vehiculo, v.activo AS vehiculo_activo,
+           v.created_at AS vehiculo_created_at, v.updated_at AS vehiculo_updated_at
+    FROM conductor c
+    LEFT JOIN vehiculo v ON v.conductor_id = c.id
+    WHERE ($1::boolean IS NULL OR c.activo = $1)
+      AND ($2::boolean IS NULL OR c.disponible = $2)
+      AND ($3::tipo_vehiculo_enum IS NULL OR v.tipo_vehiculo = $3)
+    ORDER BY c.created_at DESC, c.id
+    LIMIT $4 OFFSET $5
+
+ContarConductores:
+  description: 'Total de conductores con los mismos filtros (paginación)'
+  params: [activo, disponible, tipoVehiculo]
+  sql: >-
+    SELECT count(*)::int AS total
+    FROM conductor c
+    LEFT JOIN vehiculo v ON v.conductor_id = c.id
+    WHERE ($1::boolean IS NULL OR c.activo = $1)
+      AND ($2::boolean IS NULL OR c.disponible = $2)
+      AND ($3::tipo_vehiculo_enum IS NULL OR v.tipo_vehiculo = $3)
+
+ObtenerConductorPorId:
+  description: 'Conductor con su vehículo 1:1 por id'
+  params: [conductorId]
+  sql: >-
+    SELECT c.id, c.persona_id, c.licencia, c.disponible, c.activo,
+           c.calificacion_promedio, c.created_at, c.updated_at,
+           v.id AS vehiculo_id, v.marca, v.modelo, v.anio, v.placa, v.color,
+           v.tipo_vehiculo, v.activo AS vehiculo_activo,
+           v.created_at AS vehiculo_created_at, v.updated_at AS vehiculo_updated_at
+    FROM conductor c
+    LEFT JOIN vehiculo v ON v.conductor_id = c.id
+    WHERE c.id = $1
+    LIMIT 1
+
+ExisteConductorParaPersona:
+  description: 'Conductor ya registrado para una persona (unicidad persona_id)'
+  params: [personaId]
+  sql: >-
+    SELECT id
+    FROM conductor
+    WHERE persona_id = $1
+    LIMIT 1
+
+InsertarConductor:
+  description: 'Alta de un conductor (activo/disponible/timestamps por defecto)'
+  params: [personaId, licencia]
+  sql: >-
+    INSERT INTO conductor (persona_id, licencia)
+    VALUES ($1, $2)
+    RETURNING id
+
+ActualizarConductor:
+  description: 'Actualiza licencia/disponibilidad de un conductor y avanza updated_at'
+  params: [licencia, disponible, conductorId]
+  sql: >-
+    UPDATE conductor
+    SET licencia = $1, disponible = $2, updated_at = now()
+    WHERE id = $3
+    RETURNING id
+
+ActualizarConductorActivo:
+  description: 'Activa o desactiva un conductor (baja lógica) y avanza updated_at'
+  params: [activo, conductorId]
+  sql: >-
+    UPDATE conductor
+    SET activo = $1, updated_at = now()
+    WHERE id = $2
+    RETURNING id
+
+ObtenerVehiculoPorId:
+  description: 'Vehículo por id'
+  params: [vehiculoId]
+  sql: >-
+    SELECT id, conductor_id, marca, modelo, anio, placa, color, tipo_vehiculo,
+           activo, created_at, updated_at
+    FROM vehiculo
+    WHERE id = $1
+    LIMIT 1
+
+ExisteVehiculoParaConductor:
+  description: 'Vehículo ya asignado a un conductor (unicidad conductor_id, 1:1)'
+  params: [conductorId]
+  sql: >-
+    SELECT id
+    FROM vehiculo
+    WHERE conductor_id = $1
+    LIMIT 1
+
+ExisteOtraPlaca:
+  description: 'Otro vehículo con la misma placa distinto de un id (edición)'
+  params: [placa, vehiculoId]
+  sql: >-
+    SELECT id
+    FROM vehiculo
+    WHERE placa = $1 AND id <> $2
+    LIMIT 1
+
+InsertarVehiculo:
+  description: 'Alta de un vehículo (activo/timestamps por defecto)'
+  params: [conductorId, marca, modelo, anio, placa, color, tipoVehiculo]
+  sql: >-
+    INSERT INTO vehiculo (conductor_id, marca, modelo, anio, placa, color, tipo_vehiculo)
+    VALUES ($1, $2, $3, $4, $5, $6, $7)
+    RETURNING id
+
+ActualizarVehiculo:
+  description: 'Actualiza los datos de un vehículo y avanza updated_at'
+  params: [marca, modelo, anio, placa, color, tipoVehiculo, vehiculoId]
+  sql: >-
+    UPDATE vehiculo
+    SET marca = $1, modelo = $2, anio = $3, placa = $4, color = $5,
+        tipo_vehiculo = $6, updated_at = now()
+    WHERE id = $7
+    RETURNING id
+
+ActualizarVehiculoActivo:
+  description: 'Activa o desactiva un vehículo (baja lógica) y avanza updated_at'
+  params: [activo, vehiculoId]
+  sql: >-
+    UPDATE vehiculo
+    SET activo = $1, updated_at = now()
+    WHERE id = $2
+    RETURNING id
