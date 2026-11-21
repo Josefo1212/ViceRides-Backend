@@ -1,0 +1,383 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "ViceRides Backend — arquitectura de microservicios",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1200,
+      500
+    ],
+    "legend": {
+      "mode": "auto"
+    },
+    "views": [
+      {
+        "id": "camino-peticion",
+        "label": "Camino de la petición",
+        "focus": [
+          "cliente",
+          "gateway",
+          "api-viajes",
+          "postgres"
+        ],
+        "note": "El cliente entra por el gateway; api-viajes atiende el dominio de viajes y escribe en PostgreSQL."
+      },
+      {
+        "id": "malla-grpc",
+        "label": "Malla gRPC",
+        "focus": [
+          "api-viajes",
+          "auth-service",
+          "cache-service"
+        ],
+        "note": "api-viajes verifica el token con el JWKS de auth-service y autoriza cada acción contra cache-service."
+      },
+      {
+        "id": "datos-etl",
+        "label": "Datos y ETL",
+        "focus": [
+          "postgres",
+          "etl-worker",
+          "dw"
+        ],
+        "note": "etl-worker extrae por updated_at y carga el Data Warehouse con el estado homologado."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "cliente",
+      "type": "external",
+      "label": "Cliente",
+      "sublabel": "Web / Móvil",
+      "pos": [
+        16,
+        186
+      ],
+      "size": [
+        112,
+        76
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "cloud",
+      "label": "Gateway",
+      "sublabel": "Nginx",
+      "tag": "previsto",
+      "pos": [
+        176,
+        186
+      ],
+      "size": [
+        128,
+        76
+      ]
+    },
+    {
+      "id": "api-viajes",
+      "type": "backend",
+      "label": "api-viajes",
+      "sublabel": "viajes · flota · zonas",
+      "tag": "HTTP :3002",
+      "pos": [
+        376,
+        184
+      ],
+      "size": [
+        164,
+        80
+      ]
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "Neon · schema public",
+      "brand": "postgresql",
+      "tag": "un solo esquema",
+      "pos": [
+        700,
+        184
+      ],
+      "size": [
+        164,
+        80
+      ]
+    },
+    {
+      "id": "auth-service",
+      "type": "backend",
+      "label": "auth-service",
+      "sublabel": "identidad · JWT/JWKS",
+      "tag": "HTTP :3001 · gRPC :50051",
+      "pos": [
+        176,
+        44
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "cache-service",
+      "type": "backend",
+      "label": "cache-service",
+      "sublabel": "RBAC en RAM",
+      "tag": "gRPC :50052",
+      "pos": [
+        376,
+        44
+      ],
+      "size": [
+        176,
+        64
+      ]
+    },
+    {
+      "id": "api-delivery",
+      "type": "backend",
+      "label": "api-delivery",
+      "sublabel": "reparto a domicilio",
+      "tag": "previsto",
+      "pos": [
+        176,
+        336
+      ],
+      "size": [
+        148,
+        64
+      ]
+    },
+    {
+      "id": "etl-worker",
+      "type": "backend",
+      "label": "etl-worker",
+      "sublabel": "extracción incremental",
+      "tag": "previsto",
+      "pos": [
+        700,
+        336
+      ],
+      "size": [
+        164,
+        68
+      ]
+    },
+    {
+      "id": "dw",
+      "type": "database",
+      "label": "Data Warehouse",
+      "sublabel": "estado homologado",
+      "tag": "previsto",
+      "pos": [
+        940,
+        336
+      ],
+      "size": [
+        164,
+        68
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "superapp_net",
+      "wraps": [
+        "gateway",
+        "api-viajes",
+        "postgres",
+        "auth-service",
+        "cache-service",
+        "api-delivery",
+        "etl-worker",
+        "dw"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "cliente-gateway",
+      "from": "cliente",
+      "to": "gateway",
+      "label": "HTTPS",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        152,
+        208
+      ]
+    },
+    {
+      "id": "gateway-viajes",
+      "from": "gateway",
+      "to": "api-viajes",
+      "label": "HTTP",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        340,
+        208
+      ]
+    },
+    {
+      "id": "viajes-cache",
+      "from": "api-viajes",
+      "to": "cache-service",
+      "label": "gRPC · autoriza",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [
+        524,
+        146
+      ]
+    },
+    {
+      "id": "viajes-auth",
+      "from": "api-viajes",
+      "to": "auth-service",
+      "label": "gRPC · JWKS",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [
+        345,
+        170
+      ]
+    },
+    {
+      "id": "viajes-pg",
+      "from": "api-viajes",
+      "to": "postgres",
+      "label": "SQL",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        620,
+        208
+      ]
+    },
+    {
+      "id": "gateway-auth",
+      "from": "gateway",
+      "to": "auth-service",
+      "label": "/api/auth",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [
+        300,
+        175
+      ]
+    },
+    {
+      "id": "gateway-delivery",
+      "from": "gateway",
+      "to": "api-delivery",
+      "label": "/api/delivery",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        345,
+        300
+      ]
+    },
+    {
+      "id": "auth-cache",
+      "from": "auth-service",
+      "to": "cache-service",
+      "label": "gRPC · RBAC",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        356,
+        128
+      ]
+    },
+    {
+      "id": "auth-pg",
+      "from": "auth-service",
+      "to": "postgres",
+      "label": "SQL",
+      "fromSide": "top",
+      "toSide": "top",
+      "labelAt": [
+        820,
+        120
+      ]
+    },
+    {
+      "id": "delivery-pg",
+      "from": "api-delivery",
+      "to": "postgres",
+      "label": "SQL",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        560,
+        424
+      ]
+    },
+    {
+      "id": "etl-pg",
+      "from": "etl-worker",
+      "to": "postgres",
+      "label": "extrae",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [
+        812,
+        300
+      ]
+    },
+    {
+      "id": "etl-dw",
+      "from": "etl-worker",
+      "to": "dw",
+      "label": "carga",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        902,
+        352
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Borde",
+      "items": [
+        "El gateway Nginx (previsto) publica /api/auth, /api/viajes y /api/delivery",
+        "El cliente nunca alcanza los servicios internos: el gRPC no se publica"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Servicios",
+      "items": [
+        "Cada microservicio es un proyecto pnpm autónomo (sin workspace)",
+        "auth-service emite y verifica el JWT y siembra el catálogo RBAC",
+        "cache-service es el único almacén en RAM; api-viajes lo consulta por gRPC"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Contratos gRPC",
+      "items": [
+        "auth.proto: JWKS e identidad de persona/usuario (comunicación servicio a servicio)",
+        "cache.proto: ResolveAndAuthorizeAction y notificación de invalidación"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Datos y ETL",
+      "items": [
+        "PostgreSQL (Neon) con un solo schema public",
+        "etl-worker extrae por updated_at hacia el Data Warehouse"
+      ]
+    }
+  ]
+}

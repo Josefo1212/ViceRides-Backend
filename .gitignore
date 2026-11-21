@@ -1,1 +1,7 @@
 node_modules
+
+# archify: la suciedad (staging temporal de validate/deliver/visual-check) no se
+# versiona; los entregables (JSON, HTML e imágenes) viven en `archify/` y sí van
+# al repositorio.
+archify/tmp/*
+!archify/tmp/.gitkeep
