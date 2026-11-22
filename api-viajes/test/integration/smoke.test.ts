@@ -12,11 +12,11 @@ import { describe, expect, it } from 'vitest';
  *   1. `auth-service` en marcha (HTTP `:3001`, gRPC `:50051`).
  *   2. `cache-service` en marcha (gRPC `:50052`).
  *   3. Migraciones aplicadas: `auth-service` `006_trips_actions.sql`,
- *      `007_zona_actions.sql` y `008_fleet_actions.sql`, y `api-viajes`
- *      `001_zona_campos.sql` y `002_vehiculo_activo.sql`
- *      (`pnpm run db:migrate` en cada servicio), con el RBAC recargado en
- *      `cache-service` (`ReloadPermissions` o reinicio); si no, las `actions`
- *      responden `403 UNKNOWN_ACTION`.
+ *      `007_zona_actions.sql`, `008_fleet_actions.sql` y
+ *      `009_trip_actions.sql`, y `api-viajes` `001_zona_campos.sql` y
+ *      `002_vehiculo_activo.sql` (`pnpm run db:migrate` en cada servicio), con
+ *      el RBAC recargado en `cache-service` (`ReloadPermissions` o reinicio);
+ *      si no, las `actions` responden `403 UNKNOWN_ACTION`.
  *   4. `api-viajes` en marcha (`pnpm run dev` o `pnpm run build && pnpm start`).
  *
  * Uso:
@@ -94,5 +94,48 @@ describe.skipIf(!RUN)('humo manual: login real + POST /execute', () => {
     expect(body.data.pageSize).toBe(5);
     expect(Array.isArray(body.data.items)).toBe(true);
     expect(typeof body.data.total).toBe('number');
+  }, 30_000);
+
+  it('REQUEST_TRIP calcula la tarifa y CANCEL_TRIP conserva la fila (migración 009)', async () => {
+    const accessToken = await login();
+
+    const zonasResponse = await ejecutar(accessToken, 'LIST_ZONES', { pageSize: 100 });
+    expect(zonasResponse.status).toBe(200);
+    const zonasBody = (await zonasResponse.json()) as {
+      data: { items: { id: number; isActive: boolean }[] };
+    };
+    const activas = zonasBody.data.items.filter((zona) => zona.isActive);
+    expect(activas.length).toBeGreaterThanOrEqual(2);
+
+    // El humo es repetible: cancela solicitudes propias previas antes de crear.
+    const previasResponse = await ejecutar(accessToken, 'LIST_MY_TRIPS', {
+      estado: 'REQUESTED',
+      pageSize: 100,
+    });
+    expect(previasResponse.status).toBe(200);
+    const previas = (await previasResponse.json()) as { data: { items: { id: string }[] } };
+    for (const viaje of previas.data.items) {
+      await ejecutar(accessToken, 'CANCEL_TRIP', { tripId: viaje.id });
+    }
+
+    const solicitud = await ejecutar(accessToken, 'REQUEST_TRIP', {
+      origenZonaId: activas[0]!.id,
+      destinoZonaId: activas[1]!.id,
+      distanciaKm: 5,
+    });
+    const texto = await solicitud.text();
+    expect(solicitud.status, texto).toBe(200);
+    const creado = JSON.parse(texto) as {
+      data: { id: string; status: string; totalAmount: number };
+    };
+    expect(creado.data.status).toBe('REQUESTED');
+    expect(creado.data.totalAmount).toBeGreaterThan(0);
+
+    const cancelacion = await ejecutar(accessToken, 'CANCEL_TRIP', { tripId: creado.data.id });
+    expect(cancelacion.status).toBe(200);
+    const cancelado = (await cancelacion.json()) as {
+      data: { status: string; cancelledBy: string };
+    };
+    expect(cancelado.data).toMatchObject({ status: 'CANCELLED', cancelledBy: 'PASSENGER' });
   }, 30_000);
 });
