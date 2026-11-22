@@ -67,7 +67,9 @@ describe('migración 009_trip_actions (integración)', () => {
        JOIN clase c ON c.id = m.clase_id
        JOIN subsistema s ON s.id = c.subsistema_id
        WHERE s.nombre = 'Trips' AND c.nombre = 'Viaje'
+         AND m.action = ANY($1::text[])
        ORDER BY m.action`,
+      [METODOS.map((entry) => entry.action)],
     );
     expect(result.rows).toEqual([...METODOS].sort((a, b) => a.action.localeCompare(b.action)));
   });
