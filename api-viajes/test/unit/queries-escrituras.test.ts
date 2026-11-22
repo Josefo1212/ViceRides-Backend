@@ -35,17 +35,27 @@ const tablasEscritas = (sql: string): string[] => {
 };
 
 /**
- * FR-014/AC-015 (Art. 1.3): `api-viajes` solo escribe su propia tabla (`zona`).
- * `ciudad`/`entidad_federal` y las tablas de identidad/RBAC nunca se escriben.
+ * FR-016/AC-017 (Art. 1.3): `api-viajes` solo escribe sus tablas (`zona` y
+ * `viaje`). `ciudad`/`entidad_federal` y las tablas de identidad/RBAC nunca se
+ * escriben; la cancelación es un `UPDATE`, jamás un `DELETE` (Art. 2.4).
  */
 describe('bo/Trips/queries.yaml — escrituras', () => {
   const catalog = loadQueryCatalog(QUERIES);
+  const PROPIAS = ['zona', 'viaje'];
 
-  it('la única tabla escrita es `zona`', () => {
+  it('solo escribe `zona` y `viaje`', () => {
     for (const [name, definition] of Object.entries(catalog)) {
       for (const destino of tablasEscritas(definition.sql)) {
-        expect(destino, `${name} escribe en "${destino}"`).toBe('zona');
+        expect(PROPIAS, `${name} escribe en "${destino}"`).toContain(destino);
       }
+    }
+  });
+
+  it('FR-002/AC-011: el alta y la cancelación de viaje son INSERT/UPDATE sobre `viaje`', () => {
+    expect(tablasEscritas(catalog.InsertarViaje?.sql ?? '')).toEqual(['viaje']);
+    expect(tablasEscritas(catalog.ActualizarViajeCancelado?.sql ?? '')).toEqual(['viaje']);
+    for (const definition of Object.values(catalog)) {
+      expect(definition.sql).not.toMatch(/\bDELETE\b/i);
     }
   });
 
