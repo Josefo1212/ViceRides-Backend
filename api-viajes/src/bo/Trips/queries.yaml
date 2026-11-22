@@ -379,6 +379,7 @@ ObtenerPagoPorIdempotencia:
     FROM pago_viaje p
     JOIN viaje v ON v.id = p.viaje_id
     WHERE p.idempotency_key = $1
+    ORDER BY (p.estado_pago = 'RECHAZADO') ASC
     LIMIT 1
 
 InsertarPago:

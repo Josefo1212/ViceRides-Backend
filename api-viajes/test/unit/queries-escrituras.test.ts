@@ -90,6 +90,12 @@ describe('bo/Trips/queries.yaml — escrituras', () => {
     expect(tablasEscritas(catalog.ActualizarPagoEstado?.sql ?? '')).toEqual(['pago_viaje']);
   });
 
+  it('AC-013: la relectura por clave prioriza la fila viva sobre un RECHAZADO histórico', () => {
+    const sql = catalog.ObtenerPagoPorIdempotencia?.sql ?? '';
+    expect(sql).toMatch(/ORDER BY \(p\.estado_pago = 'RECHAZADO'\) ASC/i);
+    expect(sql).toMatch(/LIMIT 1/i);
+  });
+
   it('AC-018: el catálogo de Trips no lee identidad ni tablas de RBAC', () => {
     const PROHIBIDAS = [
       'persona',

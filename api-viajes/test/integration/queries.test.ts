@@ -47,8 +47,8 @@ for (const { label, ac, catalog } of CATALOGOS) {
     });
 
     if (label === 'Trips') {
-      it('AC-018: el catálogo ampliado contiene las 25 sentencias de 011 + 013 + 014', () => {
-        expect(Object.keys(catalog)).toHaveLength(25);
+      it('AC-018/AC-020: el catálogo contiene 25 sentencias de 011 + 013 + 014 y 7 de 015', () => {
+        expect(Object.keys(catalog)).toHaveLength(32);
       });
     }
 
