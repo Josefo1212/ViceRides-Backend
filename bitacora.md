@@ -472,3 +472,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Prueba primero:** se ampliaron `test/unit/loader.test.ts` y `test/unit/queries-escrituras.test.ts`; el loader falló en rojo al no existir las 7 consultas nuevas y la prueba de escrituras detectó que `pago_viaje` aún no estaba en la lista blanca de tablas propias.
 - **Código:** `src/bo/Trips/queries.yaml` pasa de 25 a 32 sentencias: `ObtenerViajeParaPago`, `ObtenerPagoPorIdempotencia`, `InsertarPago`, `ObtenerPagoPorId`, `ListarPagosPasajero`, `ContarPagosPasajero` y `ActualizarPagoEstado`. Todas parametrizadas, filtran por propietario (o `NULL` para Superusuario), usan casts de enum/numéricos, avanzan `updated_at` y jamás borran filas (Art. 2.5, 8.1, 9.5).
 - **Verificación:** 191/191 pruebas unitarias, 45 compilaciones SQL contra Neon de desarrollo y `format`/`lint`/`typecheck` limpios. Siguiente tarea: T-021 (máquina de estados de pago).
+
+## 2026-11-22 — T-021: máquina de estados de pago
+
+- **Prueba primero:** `api-viajes/test/unit/estados-pago.test.ts` (nuevo) falló con `Cannot find module` al no existir el módulo; tras crearlo, **7/7** pruebas pasan.
+- **Código:** `api-viajes/src/bo/Trips/estados-pago.ts` declara `ESTADOS_PAGO`, `TRANSICIONES_PAGO`, `puedeTransitar` y `ESTADO_PAGO_DW`. `PENDIENTE → APROBADO|RECHAZADO`; ambos terminales (sin reembolsos), el reintento tras `RECHAZADO` es una fila nueva (FR-003), y el mapeo DW es `PENDING|APPROVED|REJECTED` (AC-019). Módulo puro e inmutable.
+- **Verificación:** 198/198 pruebas unitarias y `format`/`lint`/`typecheck` limpios en `api-viajes`. Siguiente tarea: T-022 (esquemas Zod de las cinco actions).
