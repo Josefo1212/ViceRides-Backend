@@ -67,6 +67,42 @@ describe('bo/Trips/queries.yaml — escrituras', () => {
       }
     }
   });
+
+  it('AC-018: las escrituras del ciclo son UPDATE de `viaje`, jamás DELETE', () => {
+    const escriturasCiclo = [
+      'AsignarConductorViaje',
+      'IniciarViaje',
+      'FinalizarViaje',
+      'ActualizarViajeCanceladoPor',
+    ];
+    for (const name of escriturasCiclo) {
+      expect(tablasEscritas(catalog[name]?.sql ?? ''), name).toEqual(['viaje']);
+    }
+    for (const definition of Object.values(catalog)) {
+      expect(definition.sql).not.toMatch(/\bDELETE\b/i);
+      expect(definition.sql).not.toMatch(/\bUPDATE\s+(?:conductor|vehiculo)\b/i);
+      expect(definition.sql).not.toMatch(/SET\s+disponible\b/i);
+    }
+  });
+
+  it('AC-018: el catálogo de Trips no lee identidad ni tablas de RBAC', () => {
+    const PROHIBIDAS = [
+      'persona',
+      'usuario',
+      'perfil',
+      'usuario_perfil',
+      'subsistema',
+      'clase',
+      'metodo',
+      'permiso_metodo',
+    ];
+    for (const [name, definition] of Object.entries(catalog)) {
+      const origenes = tablasLeidas(definition.sql);
+      for (const prohibida of PROHIBIDAS) {
+        expect(origenes, `${name} no debe leer "${prohibida}"`).not.toContain(prohibida);
+      }
+    }
+  });
 });
 
 /** Tablas que una sentencia lee (`FROM`/`JOIN`). */
