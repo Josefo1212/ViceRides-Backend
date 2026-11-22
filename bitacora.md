@@ -712,3 +712,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - Arquitectura corregida: `Front → Nginx (:8080) → traductor Node (:3000 interno) → gRPC auth :50051 / viajes :50053`. Nginx conserva rate limit, `x-request-id`, `/healthz`, `503` y el proxy WS a `api-viajes`; el traductor con `src/` solo recibe los dos `POST /execute` y los convierte a gRPC.
 - `docker-compose.yml` raíz sigue con un único servicio `gateway` (Nginx); el traductor Node se ejecuta local con pnpm. Sin Dockerfiles ni imágenes propias.
 - Se reescribió `gateway/specs/001-gateway-http-grpc/spec.md` con este reparto. Sigue en estado ABIERTA, pendiente de aprobación de Spec; todavía no se han tocado documentos gobernantes ni código.
+
+## 2026-11-22 — Spec aprobada y Plan abierto (`001-gateway-http-grpc`)
+
+- El usuario aprobó la Spec corregida. Arquitectura definitiva: Nginx sigue siendo el punto de entrada; el traductor TypeScript con `src/` queda detrás y convierte los dos `POST /execute` a gRPC.
+- Se escribió `gateway/specs/001-gateway-http-grpc/plan.md` con el diseño de dos capas, contrato `Execute` aditivo, reutilización del pipeline de seguridad en los servicios, mapeo de errores, Constitution Check, cambios por archivo, estrategia de pruebas y 8 tareas previstas (T-101…T-108). Estado: ABIERTO, pendiente de aprobación de Plan.
+- Aún no se ha modificado código, `constitucion.md`, `agent.md`, `docker-compose.yml` ni el template Nginx. Próxima compuerta: aprobación del Plan → Tasks.
