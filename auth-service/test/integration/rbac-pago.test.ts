@@ -102,9 +102,20 @@ describe('migración 011_payment_actions (integración)', () => {
     expect(result.rows).toHaveLength(12);
   });
 
-  it('AC-016: el catálogo pasa de 36 a 41 actions y de 103 a 115 permisos', async () => {
-    expect(await count(db, 'SELECT count(*)::int AS n FROM metodo')).toBe(41);
-    expect(await count(db, 'SELECT count(*)::int AS n FROM permiso_metodo')).toBe(115);
+  it('AC-016: 011 siembra 5 actions y 12 permisos propios (el total crece con cada spec)', async () => {
+    const metodos = await db.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM metodo WHERE action = ANY($1::text[])',
+      [[...ACTIONS]],
+    );
+    const permisos = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+       FROM permiso_metodo pm
+       JOIN metodo m ON m.id = pm.metodo_id
+       WHERE m.action = ANY($1::text[])`,
+      [[...ACTIONS]],
+    );
+    expect(metodos.rows[0]!.n).toBe(5);
+    expect(permisos.rows[0]!.n).toBe(12);
   });
 
   it('AC-016: reejecutar la migración no cambia el catálogo (idempotente)', async () => {

@@ -89,9 +89,21 @@ describe('migración 010_cycle_trip_actions (integración)', () => {
     expect(result.rows).toEqual(esperado);
   });
 
-  it('el catálogo queda en 41 actions y 115 permisos tras 011', async () => {
-    expect(await count(db, 'SELECT count(*)::int AS n FROM metodo')).toBe(41);
-    expect(await count(db, 'SELECT count(*)::int AS n FROM permiso_metodo')).toBe(115);
+  it('010 siembra 5 actions y 11 permisos propios (el total crece con cada spec)', async () => {
+    const acciones = METODOS.map(({ action }) => action);
+    const metodos = await db.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM metodo WHERE action = ANY($1::text[])',
+      [acciones],
+    );
+    const permisos = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+       FROM permiso_metodo pm
+       JOIN metodo m ON m.id = pm.metodo_id
+       WHERE m.action = ANY($1::text[])`,
+      [acciones],
+    );
+    expect(metodos.rows[0]!.n).toBe(5);
+    expect(permisos.rows[0]!.n).toBe(11);
   });
 
   it('reejecutar la migración no cambia el catálogo (idempotente)', async () => {

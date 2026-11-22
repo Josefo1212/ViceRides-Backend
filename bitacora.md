@@ -610,3 +610,10 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Prueba primero:** `test/unit/calificacion.test.ts` ampliado con 7 pruebas (prototipo de los 3 métodos, filtro por JWT, paginación, lectura agregada y 404) falló con **7 fallos**; tras implementarlo, **258/258** unitarias pasan.
 - **Código:** `Trips.Calificacion` gana `listarMisCalificaciones` (filtro estricto por `sub`, defaults 1/20, `total` y orden por `updated_at DESC, id DESC`) y `obtenerCalificacionConductor` (reutiliza `ObtenerConductorPorId`, sin transacción, con `sum`/`total`/`averageRating` como cadena). Ajuste additivo en `ListarCalificacionesPasajero`: `JOIN conductor` para exponer el promedio en cada item del listado; documentado en plan y modelo.
 - **Verificación:** `format`, `lint` y `typecheck` limpios. Siguiente tarea: T-037 (DML `012` de RBAC en `auth-service`).
+
+## 2026-11-22 — T-037: DML `012_rating_actions.sql` de RBAC
+
+- **Prueba primero:** `auth-service/test/integration/rbac-rating.test.ts` (nuevo) falló con `ENOENT` al no existir la migración; tras crearla y aplicarla, **6/6** pasan contra Neon de desarrollo.
+- **Código:** `auth-service/db/migrations/012_rating_actions.sql`, solo DML e idempotente: clase `Calificacion` bajo `Trips`, 3 actions (`RATE_TRIP`, `LIST_MY_RATINGS`, `GET_DRIVER_RATING`) y **7 permisos** (2+2+3), con normalización acotada a esas 3 actions. `pnpm run db:migrate` la aplicó y registró en `.migraciones-aplicadas` (gitignored); catálogo verificado en **44 actions / 122 permisos**.
+- **Ajuste de pruebas históricas:** `rbac-ciclo.test.ts` y `rbac-pago.test.ts` comprobaban totales globales 41/115; ahora cuentan solo sus acciones (5/11 y 5/12) para no romperse al crecer el catálogo con `012`. Sin cambios en `001` ni en migraciones ya aplicadas.
+- **Verificación:** `format`, `lint` y `typecheck` limpios en `auth-service`; 115/115 unitarias y **162/162 integración** (27 archivos). Siguiente tarea: T-038 (validar las 38 sentencias contra Neon).
