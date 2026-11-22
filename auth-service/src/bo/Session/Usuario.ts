@@ -48,6 +48,8 @@ export interface PersonaContexto {
   readonly email: string;
   readonly fullName: string;
   readonly active: boolean;
+  /** Ciudad de `persona.ciudad_id`, para el dispatch por cercanía (014). */
+  readonly ciudadId: number;
 }
 
 /** Resultado del alta de usuario. */
@@ -93,6 +95,7 @@ interface PersonaContextoRow extends QueryResultRow {
   activo: boolean;
   email: string;
   nombre_completo: string;
+  ciudad_id: number;
 }
 
 interface PerfilIdRow extends QueryResultRow {
@@ -352,6 +355,8 @@ export class Usuario {
    * (012): una sola consulta `= ANY($1::uuid[])`, sin N+1 (Art. 5.3). Devuelve
    * una entrada por `personaId` solicitado (sin duplicados, en orden) y marca
    * `found = false` para los ausentes. Entrada vacía → `[]` sin tocar la BD.
+   * La ciudad (`ciudadId`, 014) viaja en el mismo lote para el dispatch por
+   * cercanía; ausentes → `0`.
    */
   async obtenerContextos(personaIds: string[]): Promise<PersonaContexto[]> {
     const unicos = [...new Set(personaIds)];
@@ -367,7 +372,15 @@ export class Usuario {
     return unicos.map((personaId) => {
       const row = porId.get(personaId);
       if (row === undefined) {
-        return { found: false, personaId, userId: '', email: '', fullName: '', active: false };
+        return {
+          found: false,
+          personaId,
+          userId: '',
+          email: '',
+          fullName: '',
+          active: false,
+          ciudadId: 0,
+        };
       }
       return {
         found: true,
@@ -376,6 +389,7 @@ export class Usuario {
         email: row.email,
         fullName: row.nombre_completo,
         active: row.activo,
+        ciudadId: row.ciudad_id ?? 0,
       };
     });
   }

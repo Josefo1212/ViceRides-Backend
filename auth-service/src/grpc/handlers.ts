@@ -75,6 +75,7 @@ const toPersonaContext = (
   email: contexto.email,
   fullName: contexto.fullName,
   active: contexto.active,
+  ciudadId: contexto.ciudadId,
 });
 
 /**

@@ -61,6 +61,7 @@ describe('bo/Session/Usuario — contexto de identidad (012)', () => {
     expect(lote!.params).toEqual(['personaIds']);
     expect(lote!.sql.trim().toUpperCase().startsWith('SELECT')).toBe(true);
     expect(lote!.sql).toContain('ANY($1::uuid[])');
+    expect(lote!.sql).toContain('p.ciudad_id AS ciudad_id');
     expect(lote!.sql.toUpperCase()).not.toContain('DELETE');
     expect(lote!.sql.toUpperCase()).not.toContain('UPDATE');
     expect(lote!.sql.toUpperCase()).not.toContain('INSERT');
@@ -99,6 +100,7 @@ describe('bo/Session/Usuario — contexto de identidad (012)', () => {
             activo: true,
             email: 'ana@example.com',
             nombre_completo: 'Ana Pérez',
+            ciudad_id: 7,
           },
         ],
       },
@@ -115,8 +117,17 @@ describe('bo/Session/Usuario — contexto de identidad (012)', () => {
         email: 'ana@example.com',
         fullName: 'Ana Pérez',
         active: true,
+        ciudadId: 7,
       },
-      { found: false, personaId: 'persona-2', userId: '', email: '', fullName: '', active: false },
+      {
+        found: false,
+        personaId: 'persona-2',
+        userId: '',
+        email: '',
+        fullName: '',
+        active: false,
+        ciudadId: 0,
+      },
     ]);
   });
 });

@@ -60,6 +60,7 @@ describe('grpc/authProto', () => {
       'email',
       'fullName',
       'active',
+      'ciudadId',
     ]);
     expect(fieldNames(packageDefinition, 'GetPersonasContextResponse')).toEqual(['personas']);
   });

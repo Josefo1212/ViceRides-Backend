@@ -162,6 +162,7 @@ describe('grpc/GetUserContext (integración contra Neon)', () => {
       email: uno.email,
       fullName: 'Ana Pérez',
       active: true,
+      ciudadId: fixtures.ciudadId,
     });
     expect(porId.get(dos.personaId)).toMatchObject({
       found: true,
@@ -169,6 +170,7 @@ describe('grpc/GetUserContext (integración contra Neon)', () => {
       email: dos.email,
       fullName: 'Ana Pérez',
       active: true,
+      ciudadId: fixtures.ciudadId,
     });
     expect(porId.get(ausente)).toMatchObject({
       found: false,
@@ -176,6 +178,7 @@ describe('grpc/GetUserContext (integración contra Neon)', () => {
       email: '',
       fullName: '',
       active: false,
+      ciudadId: 0,
     });
   });
 

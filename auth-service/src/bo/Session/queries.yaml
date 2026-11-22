@@ -145,7 +145,8 @@ ObtenerContextosPersonas:
   params: [personaIds]
   sql: >-
     SELECT p.id AS persona_id, u.id AS usuario_id, coalesce(u.activo, false) AS activo,
-           p.email, p.nombres || ' ' || p.apellidos AS nombre_completo
+           p.email, p.nombres || ' ' || p.apellidos AS nombre_completo,
+           p.ciudad_id AS ciudad_id
     FROM persona p
     LEFT JOIN usuario u ON u.persona_id = p.id
     WHERE p.id = ANY($1::uuid[])

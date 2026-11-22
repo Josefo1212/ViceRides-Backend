@@ -53,6 +53,7 @@ export interface PersonaContext {
   email: string;
   fullName: string;
   active: boolean;
+  ciudadId: number;
 }
 
 export interface GetPersonasContextResponse {

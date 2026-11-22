@@ -57,8 +57,17 @@ const usuarioDoble = {
             email: CONTEXTO.email,
             fullName: CONTEXTO.fullName,
             active: true,
+            ciudadId: CONTEXTO.ciudadId,
           }
-        : { found: false, personaId, userId: '', email: '', fullName: '', active: false },
+        : {
+            found: false,
+            personaId,
+            userId: '',
+            email: '',
+            fullName: '',
+            active: false,
+            ciudadId: 0,
+          },
     );
   },
 } as unknown as Usuario;
@@ -165,6 +174,7 @@ describe('grpc/contract (servidor y cliente sobre el mismo auth.proto)', () => {
         email: 'ana@example.com',
         fullName: 'Ana Pérez',
         active: true,
+        ciudadId: 7,
       },
       {
         found: false,
@@ -173,6 +183,7 @@ describe('grpc/contract (servidor y cliente sobre el mismo auth.proto)', () => {
         email: '',
         fullName: '',
         active: false,
+        ciudadId: 0,
       },
     ]);
   });
