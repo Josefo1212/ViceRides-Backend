@@ -421,3 +421,8 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 ## 2026-11-21 — Compuerta de Tasks de `014-ciclo-viaje-ws` aprobada
 
 - El responsable aprobó `tasks.md` sin cambios. Se inicia la implementación por **T-001**, con prueba primero y un commit por tarea; los checkboxes se marcan solo al completar cada tarea. Compuertas de Spec, Plan y Tasks completadas (`agent.md` §2).
+
+## 2026-11-21 — T-016: recarga del RBAC de `014` en `cache-service`
+
+- Tras la DML `010` (T-013) se arrancó `cache-service` de forma temporal contra la BD de **desarrollo** (Neon) y se llamó `ReloadPermissions({})` con la credencial interna `x-cache-token` (sin cambios de código ni de `proto/cache.proto`). Resultado: **`actionCount = 36`, `permissionCount = 103`** (antes 31/92).
+- Las 5 actions nuevas resuelven `reason = OK` para sus 11 combinaciones de perfil aprobadas (4×2 y `CANCEL_TRIP_BY_SYSTEM`×3). `CANCEL_TRIP_BY_SYSTEM` con `Conductor` devuelve `FORBIDDEN`, confirmando AC-011. El servicio temporal se detuvo con `SIGTERM → exit 0`.
