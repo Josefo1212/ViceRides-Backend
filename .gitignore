@@ -1,5 +1,8 @@
 node_modules
 
+# Editor: ajustes locales de cada persona, no se versionan.
+.vscode/
+
 # archify: la suciedad (staging temporal de validate/deliver/visual-check) no se
 # versiona; los entregables (JSON, HTML e imágenes) viven en `archify/` y sí van
 # al repositorio.
