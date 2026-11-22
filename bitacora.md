@@ -617,3 +617,8 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Código:** `auth-service/db/migrations/012_rating_actions.sql`, solo DML e idempotente: clase `Calificacion` bajo `Trips`, 3 actions (`RATE_TRIP`, `LIST_MY_RATINGS`, `GET_DRIVER_RATING`) y **7 permisos** (2+2+3), con normalización acotada a esas 3 actions. `pnpm run db:migrate` la aplicó y registró en `.migraciones-aplicadas` (gitignored); catálogo verificado en **44 actions / 122 permisos**.
 - **Ajuste de pruebas históricas:** `rbac-ciclo.test.ts` y `rbac-pago.test.ts` comprobaban totales globales 41/115; ahora cuentan solo sus acciones (5/11 y 5/12) para no romperse al crecer el catálogo con `012`. Sin cambios en `001` ni en migraciones ya aplicadas.
 - **Verificación:** `format`, `lint` y `typecheck` limpios en `auth-service`; 115/115 unitarias y **162/162 integración** (27 archivos). Siguiente tarea: T-038 (validar las 38 sentencias contra Neon).
+
+## 2026-11-22 — T-038: validación de las 38 sentencias contra Neon
+
+- **Prueba:** `api-viajes/test/integration/queries.test.ts` ampliado a 38 sentencias de `Trips` con comprobación explícita de las 6 nuevas; `PREPARE`/`DEALLOCATE` de todas dentro de una transacción revertida sobre la cadena directa de Neon de **desarrollo**. **52/52** pasan (38 Trips + 13 Fleet + conteo), sin escritura persistente (Art. 6.5, ADR-0001).
+- **Sin código nuevo:** la tarea verifica el catálogo ya implementado en T-033/T-036; no hay cambios en migraciones, `db/init.sql` ni `db/schema.dbml`. Siguiente tarea: T-039 (integración HTTP de calificaciones con BD real y dobles gRPC).

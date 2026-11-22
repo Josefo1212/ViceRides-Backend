@@ -47,8 +47,18 @@ for (const { label, ac, catalog } of CATALOGOS) {
     });
 
     if (label === 'Trips') {
-      it('AC-018/AC-020: el catálogo contiene 25 sentencias de 011 + 013 + 014 y 7 de 015', () => {
-        expect(Object.keys(catalog)).toHaveLength(32);
+      it('AC-014: el catálogo contiene 38 sentencias (011 + 013 + 014 + 015 + 016)', () => {
+        expect(Object.keys(catalog)).toHaveLength(38);
+        for (const nombre of [
+          'ObtenerViajeParaCalificacion',
+          'ActualizarCalificacionViaje',
+          'BloquearConductor',
+          'ActualizarConductorCalificacion',
+          'ListarCalificacionesPasajero',
+          'ContarCalificacionesPasajero',
+        ]) {
+          expect(Object.keys(catalog), nombre).toContain(nombre);
+        }
       });
     }
 
