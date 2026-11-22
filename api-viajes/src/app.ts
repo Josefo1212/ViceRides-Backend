@@ -1,4 +1,5 @@
-import Fastify from 'fastify';
+import websocket from '@fastify/websocket';
+import Fastify, { type FastifyInstance } from 'fastify';
 import type { Config } from './config/env.js';
 import type { Database } from './database/Database.js';
 import { schemaFor } from './dtos/actions.js';
@@ -13,6 +14,30 @@ import { resolveRequestId } from './lib/requestId.js';
 import { routes } from './routes/routes.js';
 import { createSecurity, type Security } from './security/Security.js';
 import { createJwtVerifier, type JwtVerifier } from './services/JwtVerifier.js';
+
+/** Límite de mensaje WS (1 MiB) y subprotocolo único admitido (spec 014). */
+const WS_MAX_PAYLOAD = 1_048_576;
+const BEARER_SUBPROTOCOL = 'bearer';
+
+/**
+ * `handleProtocols`: el cliente ofrece `Sec-WebSocket-Protocol: bearer, <jwt>`.
+ * Se selecciona `bearer` y el token se lee después en `preValidation` (T-012);
+ * sin ese subprotocolo el *upgrade* se rechaza (fallo cerrado, Art. 3.7).
+ */
+const handleProtocols = (protocols: Set<string>): string | false =>
+  protocols.has(BEARER_SUBPROTOCOL) ? BEARER_SUBPROTOCOL : false;
+
+/**
+ * `preClose`: cierra los clientes con `1001` antes de cerrar el servidor WS,
+ * de modo que `SIGTERM` termine con `0` aunque haya conexiones vivas (AC-022).
+ */
+const preClose = function (this: FastifyInstance, done: () => void): void {
+  const server = this.websocketServer;
+  for (const socket of server.clients) {
+    socket.close(1001, 'Servicio apagándose');
+  }
+  server.close(done);
+};
 
 export interface AppOptions {
   readonly config: Config;
@@ -53,6 +78,13 @@ export const buildApp = (options: AppOptions) => {
       const incoming = request.headers['x-request-id'];
       return resolveRequestId(typeof incoming === 'string' ? incoming : undefined);
     },
+  });
+
+  // WS sobre el mismo Fastify: `preClose` garantiza apagado limpio (AC-022).
+  // Se registra antes que las rutas para que `websocket: true` esté disponible.
+  void app.register(websocket, {
+    options: { maxPayload: WS_MAX_PAYLOAD, clientTracking: true, handleProtocols },
+    preClose,
   });
 
   app.decorateRequest('userContext', undefined);
