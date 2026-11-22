@@ -407,3 +407,8 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **WS:** `@fastify/websocket` ^11.2.0 como única dependencia nueva; ruta `/ws/viajes`, token en `Sec-WebSocket-Protocol`, revocación con la action existente `GET_MY_CONTEXT` (sin action nueva), salas `user:`/`driver:`/`trip:`, envelope `{ event, tripId, data, at, requestId }`, cierre 1008/1001, `preClose` para `SIGTERM → 0`, `injectWS` en pruebas.
 - **Contratos y migraciones:** DML `010_cycle_trip_actions.sql` (5 actions, **11** permisos) y campo aditivo `PersonaContext.ciudadId = 7` con copia sincronizada. Sin DDL, sin `db/init.sql`, sin `db/schema.dbml`, sin `proto/cache.proto` y sin tocar `cache-service`.
 - **Documentación consultada:** Context7 `/fastify/fastify-websocket` (v11.2.0) para registro con `websocket: true`, autenticación en `preValidation`, `handleProtocols`, `preClose` y `injectWS`.
+
+## 2026-11-21 — Compuerta de Plan de `014-ciclo-viaje-ws` aprobada
+
+- El responsable aprobó `plan.md`, `data-model.md` y los tres contratos sin cambios. Confirmó además dos decisiones de detalle: **si el gRPC de flota falla durante el dispatch, `REQUEST_TRIP` responde 200 con `driverId = null` y un `warn` con `requestId`** (best-effort, sin revertir el alta), y el candidato a evaluar se limita a **50** (`LIMIT 50`, orden determinista).
+- Siguiente compuerta: **`tasks.md`** (pendiente). Aún no se escribe código de producción ni se instalan dependencias (`agent.md` §2).
