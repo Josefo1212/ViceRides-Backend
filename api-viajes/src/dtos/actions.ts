@@ -9,6 +9,20 @@ import { z } from 'zod';
 /** Tipos de vehículo aceptados por la API (Art. 4.4). */
 const VEHICLE_TYPE = z.enum(['CAR', 'MOTORCYCLE', 'PICKUP']);
 
+/** Enums del contrato de viaje, en inglés `camelCase` (Art. 4.4). */
+const TRIP_CATEGORY = z.enum(['MOTO', 'STANDARD', 'EXECUTIVE']);
+const TRIP_CURRENCY = z.enum(['USD', 'VES', 'USDT']);
+const TRIP_STATUS = z.enum(['REQUESTED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']);
+
+/** Distancia en km: > 0, ≤ 500 y como máximo dos decimales (FR-012). */
+const DISTANCIA_KM = z
+  .number()
+  .positive()
+  .max(500)
+  .refine((valor) => Math.abs(valor * 100 - Math.round(valor * 100)) < 1e-9, {
+    message: 'distanciaKm admite como máximo dos decimales',
+  });
+
 export const actionSchemas = {
   /** Contexto de sesión del usuario autenticado (BO `Trips.Contexto.miContexto`). */
   GET_MY_CONTEXT: z.strictObject({}),
@@ -94,6 +108,32 @@ export const actionSchemas = {
     vehicleId: z.uuid(),
     isActive: z.boolean(),
   }),
+
+  /** Alta de una solicitud de viaje (BO `Trips.Viaje.solicitarViaje`). */
+  REQUEST_TRIP: z
+    .strictObject({
+      origenZonaId: z.int().positive(),
+      destinoZonaId: z.int().positive(),
+      categoria: TRIP_CATEGORY.optional(),
+      moneda: TRIP_CURRENCY.optional(),
+      distanciaKm: DISTANCIA_KM,
+    })
+    .refine((valor) => valor.origenZonaId !== valor.destinoZonaId, {
+      message: 'origenZonaId y destinoZonaId deben ser distintos',
+    }),
+
+  /** Viajes propios paginados (BO `Trips.Viaje.listarMisViajes`). */
+  LIST_MY_TRIPS: z.strictObject({
+    estado: TRIP_STATUS.optional(),
+    page: z.int().positive().max(100_000).optional(),
+    pageSize: z.int().positive().max(100).optional(),
+  }),
+
+  /** Detalle de un viaje propio (BO `Trips.Viaje.obtenerViaje`). */
+  GET_TRIP: z.strictObject({ tripId: z.uuid() }),
+
+  /** Cancelación por el pasajero (BO `Trips.Viaje.cancelarViaje`). */
+  CANCEL_TRIP: z.strictObject({ tripId: z.uuid() }),
 } as const;
 
 export type ActionName = keyof typeof actionSchemas;

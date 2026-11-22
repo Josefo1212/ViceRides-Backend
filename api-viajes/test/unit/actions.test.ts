@@ -182,3 +182,70 @@ describe('dtos/actions — flota (012)', () => {
     ).toBe(false);
   });
 });
+
+const TRIP_ID = '44444444-4444-4444-8444-444444444444';
+const SOLICITUD_VALIDA = {
+  origenZonaId: 3,
+  destinoZonaId: 7,
+  distanciaKm: 8.5,
+};
+
+describe('dtos/actions — viaje (013)', () => {
+  it('FR-012: el registro cubre las 4 actions de viaje', () => {
+    expect(Object.keys(actionSchemas)).toEqual(
+      expect.arrayContaining(['REQUEST_TRIP', 'LIST_MY_TRIPS', 'GET_TRIP', 'CANCEL_TRIP']),
+    );
+  });
+
+  it('AC-001: REQUEST_TRIP acepta zonas/distancia y defaults implícitos', () => {
+    const schema = schemaFor('REQUEST_TRIP');
+    expect(schema?.safeParse(SOLICITUD_VALIDA).success).toBe(true);
+    expect(
+      schema?.safeParse({
+        ...SOLICITUD_VALIDA,
+        categoria: 'EXECUTIVE',
+        moneda: 'USDT',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('AC-005/AC-007: REQUEST_TRIP rechaza zonas iguales y distancia inválida', () => {
+    const schema = schemaFor('REQUEST_TRIP');
+    expect(schema?.safeParse({ ...SOLICITUD_VALIDA, origenZonaId: 7 }).success).toBe(false);
+    expect(schema?.safeParse({ ...SOLICITUD_VALIDA, distanciaKm: 0 }).success).toBe(false);
+    expect(schema?.safeParse({ ...SOLICITUD_VALIDA, distanciaKm: 500.01 }).success).toBe(false);
+    expect(schema?.safeParse({ ...SOLICITUD_VALIDA, distanciaKm: 8.123 }).success).toBe(false);
+    expect(schema?.safeParse({ ...SOLICITUD_VALIDA, origenZonaId: 1.5 }).success).toBe(false);
+    expect(
+      schema?.safeParse({ ...SOLICITUD_VALIDA, categoria: 'LUXURY', moneda: 'EUR' }).success,
+    ).toBe(false);
+  });
+
+  it('AC-008: el pasajero nunca entra por params (campo extra → 400)', () => {
+    expect(
+      schemaFor('REQUEST_TRIP')?.safeParse({
+        ...SOLICITUD_VALIDA,
+        pasajeroUsuarioId: UUID_USUARIO,
+      }).success,
+    ).toBe(false);
+    expect(schemaFor('LIST_MY_TRIPS')?.safeParse({ pasajeroUsuarioId: UUID_USUARIO }).success).toBe(
+      false,
+    );
+  });
+
+  it('AC-008: LIST_MY_TRIPS acepta {} y filtros, rechaza pageSize > 100 y estado en español', () => {
+    const schema = schemaFor('LIST_MY_TRIPS');
+    expect(schema?.safeParse({}).success).toBe(true);
+    expect(schema?.safeParse({ estado: 'IN_PROGRESS', page: 2, pageSize: 100 }).success).toBe(true);
+    expect(schema?.safeParse({ pageSize: 101 }).success).toBe(false);
+    expect(schema?.safeParse({ estado: 'SOLICITADO' }).success).toBe(false);
+  });
+
+  it('AC-009/AC-010: GET_TRIP y CANCEL_TRIP exigen un uuid', () => {
+    for (const action of ['GET_TRIP', 'CANCEL_TRIP']) {
+      expect(schemaFor(action)?.safeParse({ tripId: TRIP_ID }).success).toBe(true);
+      expect(schemaFor(action)?.safeParse({ tripId: 'no-uuid' }).success).toBe(false);
+      expect(schemaFor(action)?.safeParse({}).success).toBe(false);
+    }
+  });
+});
