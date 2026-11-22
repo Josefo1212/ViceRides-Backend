@@ -718,3 +718,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - El usuario aprobó la Spec corregida. Arquitectura definitiva: Nginx sigue siendo el punto de entrada; el traductor TypeScript con `src/` queda detrás y convierte los dos `POST /execute` a gRPC.
 - Se escribió `gateway/specs/001-gateway-http-grpc/plan.md` con el diseño de dos capas, contrato `Execute` aditivo, reutilización del pipeline de seguridad en los servicios, mapeo de errores, Constitution Check, cambios por archivo, estrategia de pruebas y 8 tareas previstas (T-101…T-108). Estado: ABIERTO, pendiente de aprobación de Plan.
 - Aún no se ha modificado código, `constitucion.md`, `agent.md`, `docker-compose.yml` ni el template Nginx. Próxima compuerta: aprobación del Plan → Tasks.
+
+## 2026-11-22 — Plan aprobado y Tasks abiertas (`001-gateway-http-grpc`)
+
+- El usuario aprobó el Plan. Se abrió `gateway/specs/001-gateway-http-grpc/tasks.md` con T-101…T-108, todas sin marcar, prueba primero por `AC-xxx` y un commit por tarea.
+- Orden: Fase A T-101 estática y T-102/T-103/T-104 integración (auth, viajes, borde); Fase B T-105 enmienda/protos/pipeline compartido, T-106 traductor `src/`, T-107 Nginx + arranque local; Fase C T-108 verificación y cierre `docs:`.
+- Sigue sin haberse tocado código, documentos gobernantes ni infraestructura. Próxima compuerta: aprobación de Tasks; solo entonces se empieza con T-101 en rojo.
