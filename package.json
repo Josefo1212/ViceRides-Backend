@@ -4,9 +4,10 @@
   "private": true,
   "description": "ViceRides — orquestador de la raíz: arranca los microservicios (cada uno es un proyecto pnpm independiente, sin workspace)",
   "scripts": {
-    "dev": "concurrently --names \"cache,auth\" --prefix-colors \"cyan,magenta\" \"pnpm --dir cache-service run dev\" \"pnpm --dir auth-service run dev\"",
+    "dev": "concurrently --names \"cache,auth,viajes\" --prefix-colors \"cyan,magenta,yellow\" \"pnpm --dir cache-service run dev\" \"pnpm --dir auth-service run dev\" \"pnpm --dir api-viajes run dev\"",
     "dev:cache": "pnpm --dir cache-service run dev",
-    "dev:auth": "pnpm --dir auth-service run dev"
+    "dev:auth": "pnpm --dir auth-service run dev",
+    "dev:viajes": "pnpm --dir api-viajes run dev"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
