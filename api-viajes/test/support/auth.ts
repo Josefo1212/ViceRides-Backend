@@ -136,7 +136,15 @@ export const startAuthDouble = async (options: AuthDoubleOptions = {}): Promise<
     const resolved: PersonaContext[] = personaIds.map((personaId) => {
       const entry = personas.get(personaId);
       if (entry === undefined) {
-        return { found: false, personaId, userId: '', email: '', fullName: '', active: false };
+        return {
+          found: false,
+          personaId,
+          userId: '',
+          email: '',
+          fullName: '',
+          active: false,
+          ciudadId: 0,
+        };
       }
       return {
         found: true,
@@ -145,6 +153,7 @@ export const startAuthDouble = async (options: AuthDoubleOptions = {}): Promise<
         email: entry.user.email,
         fullName: entry.user.fullName ?? '',
         active: entry.user.active ?? true,
+        ciudadId: entry.user.ciudadId ?? 1,
       };
     });
     callback(null, { personas: resolved });

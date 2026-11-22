@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Viaje } from '../../src/bo/Trips/Viaje.js';
 import type { Database } from '../../src/database/Database.js';
 import type { UserContext } from '../../src/lib/context.js';
+import { setIdentityPort } from '../../src/lib/identity.js';
 
 const USER_ID = '22222222-2222-4222-8222-222222222222';
 const TRIP_ID = '44444444-4444-4444-8444-444444444444';
@@ -92,6 +93,7 @@ const resolver =
       if (map.insertarError !== undefined) throw map.insertarError;
       return resultado(map.insertar ?? [{ id: TRIP_ID, fecha_solicitud: FECHA }]);
     }
+    if (sql.includes('JOIN vehiculo v')) return resultado([]);
     if (sql.includes('JOIN zona zo')) {
       return resultado(map.viajes ?? [filaViaje()]);
     }
@@ -138,6 +140,14 @@ beforeEach(() => {
   const doble = createFakeDb(resolver(mapa));
   db = doble.db;
   calls = doble.calls;
+  setIdentityPort({
+    getUserContext: async () => undefined,
+    getPersonasContext: async () => [],
+  });
+});
+
+afterEach(() => {
+  setIdentityPort(undefined);
 });
 
 const nuevaViaje = () => new Viaje(db, contexto);

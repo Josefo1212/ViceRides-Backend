@@ -45,6 +45,7 @@ const PERSONA: PersonaContext = {
   email: 'ana@example.com',
   fullName: 'Ana Pérez',
   active: true,
+  ciudadId: 7,
 };
 
 // Puerto de identidad falso (proceso-global): se registra por prueba.

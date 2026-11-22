@@ -5,6 +5,7 @@ import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
 import { createAuthClient, type AuthClient } from './grpc/AuthClient.js';
 import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
+import { setBoLogger } from './lib/bo-log.js';
 import { setIdentityPort } from './lib/identity.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
@@ -118,6 +119,8 @@ export const buildApp = (options: AppOptions) => {
       audience: options.config.JWT_AUDIENCE,
     });
 
+  setBoLogger(options.logger);
+
   // Puerto de identidad (spec 012): los BO resuelven `persona`/`usuario` por
   // gRPC (Art. 1.2, 1.3) sin importar `grpc/` (Art. 5.2). Solo lectura: mapea el
   // contrato al `PersonaContext` local y descarta lo no encontrado.
@@ -132,6 +135,7 @@ export const buildApp = (options: AppOptions) => {
         email: response.email,
         fullName: response.fullName,
         active: response.active,
+        ciudadId: response.ciudadId,
       };
     },
     getPersonasContext: async (personaIds) => {
@@ -144,6 +148,7 @@ export const buildApp = (options: AppOptions) => {
           email: persona.email,
           fullName: persona.fullName,
           active: persona.active,
+          ciudadId: persona.ciudadId,
         }));
     },
   });

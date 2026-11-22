@@ -71,6 +71,7 @@ describe('grpc/contract: AuthClient contra el doble sobre el mismo auth.proto', 
         email: 'ana@example.com',
         fullName: 'Ana Pérez',
         active: true,
+        ciudadId: 1,
       },
       {
         found: false,
@@ -79,6 +80,7 @@ describe('grpc/contract: AuthClient contra el doble sobre el mismo auth.proto', 
         email: '',
         fullName: '',
         active: false,
+        ciudadId: 0,
       },
     ]);
   });

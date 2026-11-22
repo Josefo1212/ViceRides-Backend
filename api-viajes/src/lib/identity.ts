@@ -17,6 +17,8 @@ export interface PersonaContext {
   readonly email: string;
   readonly fullName: string;
   readonly active: boolean;
+  /** `persona.ciudad_id` (gRPC, 014): cercanía del auto-dispatch. */
+  readonly ciudadId: number;
 }
 
 export interface IdentityPort {

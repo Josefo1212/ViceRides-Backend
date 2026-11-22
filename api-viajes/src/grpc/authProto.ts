@@ -58,6 +58,8 @@ export interface PersonaContext {
   email: string;
   fullName: string;
   active: boolean;
+  /** Ciudad de `persona.ciudad_id`, usada por el auto-dispatch (014). */
+  ciudadId: number;
 }
 
 export interface GetPersonasContextResponse {

@@ -2,7 +2,10 @@ import { fileURLToPath } from 'node:url';
 import type { QueryResult, QueryResultRow } from 'pg';
 import type { Database } from '../../database/Database.js';
 import { ErrorNegocio } from '../../errors/ErrorNegocio.js';
+import { boWarn } from '../../lib/bo-log.js';
 import type { UserContext } from '../../lib/context.js';
+import { emitTripEvent } from '../../lib/events.js';
+import { requireIdentity } from '../../lib/identity.js';
 import { puedeTransitar } from './estados.js';
 import { calcularTarifa, type CategoriaTarifa, type Moneda } from './tarifa.js';
 import {
@@ -128,6 +131,25 @@ interface IdRow extends QueryResultRow {
   id: string;
 }
 
+interface ZonaRow extends QueryResultRow {
+  id: number;
+  ciudad_id: number;
+  activo: boolean;
+}
+
+interface CandidatoRow extends QueryResultRow {
+  id: string;
+  persona_id: string;
+  calificacion_promedio: string;
+  created_at: Date;
+}
+
+interface ConductorRow extends QueryResultRow {
+  id: string;
+  activo: boolean;
+  disponible: boolean;
+}
+
 /** Traducciones del contrato (camelCase) a los enums de la BD y viceversa. */
 const CATEGORIA_BD: Readonly<Record<CategoriaApi, CategoriaTarifa>> = Object.freeze({
   MOTO: 'MOTO',
@@ -155,6 +177,16 @@ const CANCELADO_API: Readonly<Record<MotivoBd, CancelledBy>> = Object.freeze({
   PASAJERO: 'PASSENGER',
   CONDUCTOR: 'DRIVER',
   SISTEMA: 'SYSTEM',
+});
+
+/**
+ * Compatibilidad categoría → tipos de vehículo (enums de BD, 014). El arreglo
+ * se pasa como parámetro `ANY($1::tipo_vehiculo_enum[])`: nunca se concatena SQL.
+ */
+const TIPOS_VEHICULO: Readonly<Record<CategoriaApi, readonly string[]>> = Object.freeze({
+  MOTO: ['MOTO'],
+  STANDARD: ['CARRO', 'CAMIONETA'],
+  EXECUTIVE: ['CARRO', 'CAMIONETA'],
 });
 
 const PAGE_SIZE_DEFAULT = 20;
@@ -214,10 +246,12 @@ const codigoDe = (error: unknown): string | undefined =>
 export class Viaje {
   private readonly db: Database;
   private readonly usuarioId: string;
+  private readonly requestId: string;
 
   constructor(db: Database, userContext: UserContext) {
     this.db = db;
     this.usuarioId = userContext.usuarioId;
+    this.requestId = userContext.requestId;
   }
 
   /** `REQUEST_TRIP`: alta de la solicitud con tarifa calculada en el servidor. */
@@ -225,7 +259,7 @@ export class Viaje {
     const categoria = input.categoria ?? 'STANDARD';
     const moneda = input.moneda ?? 'USD';
 
-    await this.exigirZonaActiva(input.origenZonaId);
+    const origen = await this.exigirZonaActiva(input.origenZonaId);
     await this.exigirZonaActiva(input.destinoZonaId);
     await this.exigirSinViajeActivo();
 
@@ -257,7 +291,16 @@ export class Viaje {
           montoTotal: tarifa.montoTotal,
         }),
       );
-      return await this.leer(firstRow(creado).id);
+      const trip = await this.leer(firstRow(creado).id);
+      // El alta ya está confirmada: el evento es best-effort (AC-013, AC-017).
+      emitTripEvent({
+        event: 'trip.requested',
+        tripId: trip.id,
+        data: trip,
+        requestId: this.requestId,
+      });
+      const asignado = await this.intentarDispatch(trip, categoria, origen.ciudad_id);
+      return asignado ?? trip;
     } catch (error) {
       if (error instanceof ErrorNegocio) throw error;
       const codigo = codigoDe(error);
@@ -333,13 +376,100 @@ export class Viaje {
     return this.leer(input.tripId);
   }
 
+  /**
+   * Auto-dispatch best-effort (014): una consulta SQL de candidatos y **un**
+   * `GetPersonasContext` en lote para filtrar por ciudad (sin N+1, Art. 5.3).
+   * Ningún fallo aquí revierte el alta: se avisa con `requestId` y se devuelve
+   * el viaje `SOLICITADO` sin conductor (AC-004).
+   */
+  private async intentarDispatch(
+    trip: TripItem,
+    categoria: CategoriaApi,
+    ciudadId: number,
+  ): Promise<TripItem | undefined> {
+    try {
+      return await this.despachar(trip, categoria, ciudadId);
+    } catch (error) {
+      this.avisar('Auto-dispatch no completado', trip.id, error);
+      return undefined;
+    }
+  }
+
+  private async despachar(
+    trip: TripItem,
+    categoria: CategoriaApi,
+    ciudadId: number,
+  ): Promise<TripItem | undefined> {
+    const buscar = require('BuscarConductoresCercanos');
+    const candidatos = await this.db.query<CandidatoRow>(
+      buscar.sql,
+      bind(buscar, { tiposVehiculo: [...TIPOS_VEHICULO[categoria]] }),
+    );
+    if (candidatos.rows.length === 0) {
+      this.avisar('Sin candidatos compatibles para el auto-dispatch', trip.id);
+      return undefined;
+    }
+
+    const contextos = await requireIdentity().getPersonasContext(
+      candidatos.rows.map((candidato) => candidato.persona_id),
+    );
+    const porPersona = new Map(contextos.map((contexto) => [contexto.personaId, contexto]));
+    const elegido = candidatos.rows.find(
+      (candidato) => porPersona.get(candidato.persona_id)?.ciudadId === ciudadId,
+    );
+    if (elegido === undefined) {
+      this.avisar('Ningún candidato en la ciudad de origen', trip.id);
+      return undefined;
+    }
+
+    const verificar = require('ObtenerConductorPorId');
+    const conductor = await this.db.query<ConductorRow>(
+      verificar.sql,
+      bind(verificar, { conductorId: elegido.id }),
+    );
+    const fila = conductor.rows[0];
+    if (fila === undefined || fila.activo === false || fila.disponible === false) {
+      this.avisar('El candidato ya no está disponible', trip.id);
+      return undefined;
+    }
+
+    const asignar = require('AsignarConductorViaje');
+    const asignado = await this.db.query<IdRow>(
+      asignar.sql,
+      bind(asignar, { viajeId: trip.id, conductorId: elegido.id }),
+    );
+    if (asignado.rowCount === 0) {
+      this.avisar('Carrera perdida al asignar el conductor', trip.id);
+      return undefined;
+    }
+
+    const final = await this.leer(trip.id);
+    emitTripEvent({
+      event: 'trip.assigned',
+      tripId: final.id,
+      data: final,
+      requestId: this.requestId,
+    });
+    return final;
+  }
+
+  /** Aviso operativo con `requestId` y `tripId`, sin tokens (NFR-005). */
+  private avisar(mensaje: string, tripId: string, error?: unknown): void {
+    boWarn(mensaje, {
+      requestId: this.requestId,
+      tripId,
+      ...(error === undefined ? {} : { err: error }),
+    });
+  }
+
   /** Zona existente y activa, o `404`/`409` (FR-005, FR-006). */
-  private async exigirZonaActiva(zonaId: number): Promise<void> {
+  private async exigirZonaActiva(zonaId: number): Promise<ZonaRow> {
     const query = require('ObtenerZonaPorId');
-    const resultado = await this.db.query<{ activo: boolean }>(query.sql, bind(query, { zonaId }));
+    const resultado = await this.db.query<ZonaRow>(query.sql, bind(query, { zonaId }));
     const fila = resultado.rows[0];
     if (fila === undefined) throw ErrorNegocio.notFound('La zona indicada no existe');
     if (fila.activo === false) throw ErrorNegocio.conflict('La zona indicada está inactiva');
+    return fila;
   }
 
   /** Sin viaje `SOLICITADO`/`EN_CURSO` del pasajero del JWT, o `409` (FR-006). */
