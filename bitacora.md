@@ -604,3 +604,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Prueba primero:** `api-viajes/test/unit/calificacion.test.ts` (nuevo) falló por módulo ausente; tras implementar el BO, **252/252** unitarias pasan (25 archivos).
 - **Código:** `src/bo/Trips/Calificacion.ts` nuevo BO reflejable: método en el prototipo, propiedad del viaje validada contra el `sub` del JWT, nota terminal con guarda `WHERE calificacion_viaje IS NULL` y caché del conductor recalculada en la **misma transacción** (`FOR UPDATE`, `suma/total`, `promedio = toFixed(2)` como cadena). Errores con `ErrorCode` cerrado: tokens `RATING_ALREADY_EXISTS`/`INVALID_TRIP_STATE` en el `detail`; sin `DELETE`, sin eventos WS y sin tocar `ErrorNegocio.ts`/`problem.ts`.
 - **Verificación:** `format`, `lint` y `typecheck` limpios. Siguiente tarea: T-036 (listado propio y caché del conductor).
+
+## 2026-11-22 — T-036: listado propio y caché del conductor
+
+- **Prueba primero:** `test/unit/calificacion.test.ts` ampliado con 7 pruebas (prototipo de los 3 métodos, filtro por JWT, paginación, lectura agregada y 404) falló con **7 fallos**; tras implementarlo, **258/258** unitarias pasan.
+- **Código:** `Trips.Calificacion` gana `listarMisCalificaciones` (filtro estricto por `sub`, defaults 1/20, `total` y orden por `updated_at DESC, id DESC`) y `obtenerCalificacionConductor` (reutiliza `ObtenerConductorPorId`, sin transacción, con `sum`/`total`/`averageRating` como cadena). Ajuste additivo en `ListarCalificacionesPasajero`: `JOIN conductor` para exponer el promedio en cada item del listado; documentado en plan y modelo.
+- **Verificación:** `format`, `lint` y `typecheck` limpios. Siguiente tarea: T-037 (DML `012` de RBAC en `auth-service`).

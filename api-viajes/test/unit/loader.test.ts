@@ -265,6 +265,8 @@ describe('bo/Trips/queries.yaml', () => {
       'desplazamiento',
     ]);
     expect(catalog.ListarCalificacionesPasajero?.sql).toContain('calificacion_viaje IS NOT NULL');
+    expect(catalog.ListarCalificacionesPasajero?.sql).toContain('JOIN conductor c');
+    expect(catalog.ListarCalificacionesPasajero?.sql).toContain('c.calificacion_promedio');
     expect(catalog.ListarCalificacionesPasajero?.sql).toContain(
       'ORDER BY v.updated_at DESC, v.id DESC',
     );

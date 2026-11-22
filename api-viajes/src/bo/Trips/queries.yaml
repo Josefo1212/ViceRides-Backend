@@ -501,10 +501,11 @@ ListarCalificacionesPasajero:
   sql: >-
     SELECT v.id, v.calificacion_viaje, v.conductor_id, v.updated_at,
            zo.nombre AS origen_zona, zd.nombre AS destino_zona,
-           v.fecha_solicitud, v.fecha_fin
+           v.fecha_solicitud, v.fecha_fin, c.calificacion_promedio
     FROM viaje v
     JOIN zona zo ON zo.id = v.origen_zona_id
     JOIN zona zd ON zd.id = v.destino_zona_id
+    JOIN conductor c ON c.id = v.conductor_id
     WHERE v.pasajero_usuario_id = $1::uuid
       AND v.calificacion_viaje IS NOT NULL
     ORDER BY v.updated_at DESC, v.id DESC

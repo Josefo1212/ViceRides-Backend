@@ -26,6 +26,17 @@ export interface CalificarViajeInput {
   readonly rating: number;
 }
 
+/** Entrada de `LIST_MY_RATINGS`; Zod ya aplica los defaults en la frontera. */
+export type ListarCalificacionesInput = {
+  readonly page?: number;
+  readonly pageSize?: number;
+};
+
+/** Entrada de `GET_DRIVER_RATING`. */
+export type ObtenerConductorInput = {
+  readonly driverId: string;
+};
+
 /** Nota en la forma del contrato HTTP, en inglés `camelCase` (Art. 4.4). */
 export interface RatingItem {
   readonly tripId: string;
@@ -35,6 +46,30 @@ export interface RatingItem {
   readonly averageRating: string;
   /** Marca de agua del viaje para el ETL (Art. 8.1). */
   readonly ratedAt: string;
+}
+
+/** Item del listado propio: la nota y el mínimo para identificar el viaje. */
+export interface RatingListItem extends RatingItem {
+  readonly originZone: string;
+  readonly destinationZone: string;
+  readonly requestedAt: string;
+  readonly completedAt: string | null;
+}
+
+/** Respuesta paginada de `LIST_MY_RATINGS`. */
+export type RatingPage = {
+  readonly items: RatingListItem[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly total: number;
+};
+
+/** Caché agregada expuesta por `GET_DRIVER_RATING`. */
+export interface DriverRatingItem {
+  readonly driverId: string;
+  readonly sum: number;
+  readonly total: number;
+  readonly averageRating: string;
 }
 
 interface ViajeCalificacionRow extends QueryResultRow {
@@ -59,7 +94,31 @@ interface NotaRow extends QueryResultRow {
   updated_at: Date | string;
 }
 
+interface ListadoRow extends QueryResultRow {
+  id: string;
+  calificacion_viaje: number;
+  conductor_id: string;
+  calificacion_promedio: string;
+  updated_at: Date | string;
+  origen_zona: string;
+  destino_zona: string;
+  fecha_solicitud: Date | string;
+  fecha_fin: Date | string | null;
+}
+
 const iso = (valor: Date | string): string => new Date(valor).toISOString();
+
+const aItemListado = (fila: ListadoRow): RatingListItem => ({
+  tripId: fila.id,
+  rating: fila.calificacion_viaje,
+  driverId: fila.conductor_id,
+  averageRating: fila.calificacion_promedio,
+  ratedAt: iso(fila.updated_at),
+  originZone: fila.origen_zona,
+  destinationZone: fila.destino_zona,
+  requestedAt: iso(fila.fecha_solicitud),
+  completedAt: fila.fecha_fin === null ? null : iso(fila.fecha_fin),
+});
 
 export class Calificacion {
   private readonly db: Database;
@@ -136,5 +195,54 @@ export class Calificacion {
         ratedAt: iso(nota.updated_at),
       };
     });
+  }
+
+  /** `LIST_MY_RATINGS`: solo las notas del `sub` del JWT, paginadas. */
+  async listarMisCalificaciones(params: ListarCalificacionesInput = {}): Promise<RatingPage> {
+    const page = params.page ?? 1;
+    const pageSize = params.pageSize ?? 20;
+    const listado = require('ListarCalificacionesPasajero');
+    const conteo = require('ContarCalificacionesPasajero');
+
+    const [filas, total] = await Promise.all([
+      this.db.query<ListadoRow>(
+        listado.sql,
+        bind(listado, {
+          pasajeroUsuarioId: this.usuarioId,
+          limite: pageSize,
+          desplazamiento: (page - 1) * pageSize,
+        }),
+      ),
+      this.db.query<{ total: number }>(
+        conteo.sql,
+        bind(conteo, { pasajeroUsuarioId: this.usuarioId }),
+      ),
+    ]);
+
+    return {
+      items: filas.rows.map(aItemListado),
+      page,
+      pageSize,
+      total: Number(total.rows[0]?.total ?? 0),
+    };
+  }
+
+  /** `GET_DRIVER_RATING`: lectura operativa de la caché, sin exponer viajes. */
+  async obtenerCalificacionConductor(params: ObtenerConductorInput): Promise<DriverRatingItem> {
+    const consulta = require('ObtenerConductorPorId');
+    const conductor = (
+      await this.db.query<ConductorRow>(
+        consulta.sql,
+        bind(consulta, { conductorId: params.driverId }),
+      )
+    ).rows[0];
+
+    if (conductor === undefined) throw ErrorNegocio.notFound('Conductor no encontrado');
+    return {
+      driverId: conductor.id,
+      sum: Number(conductor.suma_calificaciones),
+      total: Number(conductor.total_calificaciones),
+      averageRating: conductor.calificacion_promedio,
+    };
   }
 }

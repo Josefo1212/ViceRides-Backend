@@ -25,6 +25,9 @@ interface Row {
 interface Escenario {
   viaje?: Row;
   conductor?: Row;
+  conductorLectura?: Row;
+  listado?: Row[];
+  total?: number;
   notaActualizada?: Row;
   conductorActualizado?: Row;
   filasNota?: number;
@@ -95,6 +98,18 @@ beforeEach(() => {
         const fila = escenario.conductor;
         return { rows: fila === undefined ? [] : [fila], rowCount: fila === undefined ? 0 : 1 };
       }
+      if (sql.includes('ORDER BY v.updated_at DESC')) {
+        const filas = escenario.listado ?? [];
+        return { rows: filas, rowCount: filas.length };
+      }
+      if (sql.includes('count(*)')) {
+        const total = escenario.total ?? 0;
+        return { rows: [{ total }], rowCount: 1 };
+      }
+      if (sql.includes('FROM conductor')) {
+        const fila = escenario.conductorLectura ?? escenario.conductor;
+        return { rows: fila === undefined ? [] : [fila], rowCount: fila === undefined ? 0 : 1 };
+      }
       if (sql.includes('UPDATE viaje')) {
         if (escenario.falloNota !== undefined) throw escenario.falloNota;
         const filas = escenario.filasNota ?? 0;
@@ -124,6 +139,14 @@ beforeEach(() => {
 const calificar = (rating = 5, ctx: UserContext = contexto): Promise<unknown> =>
   new Calificacion(db, ctx).calificarViaje({ tripId: VIAJE, rating });
 
+const listar = (
+  params: Record<string, unknown> = {},
+  ctx: UserContext = contexto,
+): Promise<unknown> => new Calificacion(db, ctx).listarMisCalificaciones(params);
+
+const obtenerConductor = (ctx: UserContext = contexto): Promise<unknown> =>
+  new Calificacion(db, ctx).obtenerCalificacionConductor({ driverId: CONDUCTOR });
+
 const codigo = (error: unknown): string | undefined =>
   error instanceof ErrorNegocio ? error.code : undefined;
 
@@ -134,10 +157,16 @@ const porSql = (fragmento: string): Llamada | undefined =>
   llamadas.find((llamada) => llamada.sql.includes(fragmento));
 
 describe('Trips.Calificacion.calificarViaje (016)', () => {
-  it('AC-014: calificarViaje vive en el prototipo del BO (Art. 4.5)', () => {
-    expect(Object.prototype.hasOwnProperty.call(Calificacion.prototype, 'calificarViaje')).toBe(
-      true,
-    );
+  it('AC-014: los 3 métodos viven en el prototipo del BO (Art. 4.5)', () => {
+    for (const metodo of [
+      'calificarViaje',
+      'listarMisCalificaciones',
+      'obtenerCalificacionConductor',
+    ]) {
+      expect(Object.prototype.hasOwnProperty.call(Calificacion.prototype, metodo), metodo).toBe(
+        true,
+      );
+    }
   });
 
   it('AC-001/AC-006: escribe la nota y recalcula la caché en una sola transacción', async () => {
@@ -238,5 +267,87 @@ describe('Trips.Calificacion.calificarViaje (016)', () => {
     expect(porSql('UPDATE viaje')).toBeDefined();
     expect(porSql('UPDATE conductor')).toBeDefined();
     expect(llamadas).toHaveLength(4);
+  });
+});
+
+describe('Trips.Calificacion.listarMisCalificaciones (016)', () => {
+  const filaListado = (overrides: Partial<Row> = {}): Row => ({
+    id: VIAJE,
+    calificacion_viaje: 5,
+    conductor_id: CONDUCTOR,
+    updated_at: DESPUES,
+    calificacion_promedio: '4.00',
+    origen_zona: 'Centro',
+    destino_zona: 'Plaza',
+    fecha_solicitud: FECHA,
+    fecha_fin: DESPUES,
+    ...overrides,
+  });
+
+  it('AC-010: filtra siempre por el usuario del JWT y aplica los defaults de paginación', async () => {
+    escenario.listado = [filaListado()];
+    escenario.total = 1;
+
+    const pagina = (await listar()) as {
+      items: { tripId: string; rating: number; driverId: string; originZone: string }[];
+      page: number;
+      pageSize: number;
+      total: number;
+    };
+
+    expect(pagina).toMatchObject({ page: 1, pageSize: 20, total: 1 });
+    expect(pagina.items).toHaveLength(1);
+    expect(pagina.items[0]).toMatchObject({
+      tripId: VIAJE,
+      rating: 5,
+      driverId: CONDUCTOR,
+      originZone: 'Centro',
+    });
+    expect(porSql('ORDER BY v.updated_at DESC')?.params).toEqual([USUARIO, 20, 0]);
+    expect(porSql('count(*)')?.params).toEqual([USUARIO]);
+    expect(porSql('ORDER BY v.updated_at DESC')?.sql).toContain('calificacion_viaje IS NOT NULL');
+  });
+
+  it('AC-010: respeta page/pageSize y calcula el desplazamiento', async () => {
+    await listar({ page: 3, pageSize: 10 });
+    expect(porSql('ORDER BY v.updated_at DESC')?.params).toEqual([USUARIO, 10, 20]);
+  });
+
+  it('AC-012: el listado de otro contexto usa su propio usuario, nunca el del params', async () => {
+    await listar({ page: 1, pasajeroUsuarioId: CONDUCTOR } as Record<string, unknown>, {
+      ...contexto,
+      usuarioId: CONDUCTOR,
+    });
+    expect(porSql('ORDER BY v.updated_at DESC')?.params).toEqual([CONDUCTOR, 20, 0]);
+  });
+
+  it('NFR-001: el promedio del listado se expone como cadena decimal', async () => {
+    escenario.listado = [filaListado()];
+    const pagina = (await listar()) as { items: { averageRating: string }[] };
+    expect(pagina.items[0]?.averageRating).toBe('4.00');
+  });
+});
+
+describe('Trips.Calificacion.obtenerCalificacionConductor (016)', () => {
+  it('AC-006/AC-011: devuelve la caché agregada sin abrir transacción ni escribir', async () => {
+    const item = (await obtenerConductor()) as {
+      driverId: string;
+      sum: number;
+      total: number;
+      averageRating: string;
+    };
+
+    expect(item).toEqual({ driverId: CONDUCTOR, sum: 4, total: 1, averageRating: '4.00' });
+    expect(transacciones).toBe(0);
+    expect(llamadas).toHaveLength(1);
+    expect(llamadas[0]?.params).toEqual([CONDUCTOR]);
+    expect(llamadas[0]?.sql).toContain('FROM conductor');
+    expect(llamadas[0]?.sql).not.toMatch(/\bUPDATE\s+conductor\b/i);
+  });
+
+  it('AC-011: un driverId inexistente responde 404', async () => {
+    escenario.conductor = undefined;
+    const error = await obtenerConductor().catch((fallo: unknown) => fallo);
+    expect(codigo(error)).toBe('NOT_FOUND');
   });
 });
