@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 
 /**
@@ -12,11 +13,13 @@ import { afterAll, describe, expect, it } from 'vitest';
  *   1. `auth-service` en marcha (HTTP `:3001`, gRPC `:50051`).
  *   2. `cache-service` en marcha (gRPC `:50052`).
  *   3. Migraciones aplicadas: `auth-service` `006_trips_actions.sql`,
- *      `007_zona_actions.sql`, `008_fleet_actions.sql`, `009_trip_actions.sql` y
- *      `010_cycle_trip_actions.sql`, y `api-viajes` `001_zona_campos.sql` y
- *      `002_vehiculo_activo.sql` (`pnpm run db:migrate` en cada servicio), con
- *      el RBAC recargado en `cache-service` (`ReloadPermissions` o reinicio);
- *      si no, las `actions` responden `403 UNKNOWN_ACTION`.
+ *      `007_zona_actions.sql`, `008_fleet_actions.sql`, `009_trip_actions.sql`,
+ *      `010_cycle_trip_actions.sql` y `011_payment_actions.sql`, y `api-viajes`
+ *      `001_zona_campos.sql`, `002_vehiculo_activo.sql`, `003_pago_idempotency.sql`
+ *      y `004_pago_idempotency_retry.sql` (`pnpm run db:migrate` en cada
+ *      servicio), con el RBAC recargado en `cache-service` (`ReloadPermissions`
+ *      o reinicio: 41 actions / 115 permisos); si no, las `actions` responden
+ *      `403 UNKNOWN_ACTION`.
  *   4. `api-viajes` en marcha (`pnpm run dev` o `pnpm run build && pnpm start`).
  *
  * Uso:
@@ -52,10 +55,19 @@ const login = async (identifier = IDENTIFIER, password = PASSWORD): Promise<stri
   return accessToken;
 };
 
-const ejecutar = async (accessToken: string, action: string, params: Record<string, unknown>) =>
+const ejecutar = async (
+  accessToken: string,
+  action: string,
+  params: Record<string, unknown>,
+  idempotencyKey?: string,
+) =>
   fetch(`${VIAJES_HTTP}/execute`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${accessToken}`,
+      ...(idempotencyKey === undefined ? {} : { 'idempotency-key': idempotencyKey }),
+    },
     body: JSON.stringify({ action, params }),
   });
 
@@ -208,13 +220,74 @@ describe.skipIf(!RUN)('humo manual: login real + POST /execute', () => {
     30_000,
   );
 
+  it('015: alta → resolución → rechazo → reintento con Idempotency-Key', async () => {
+    const accessToken = await login();
+    const viajes = await ejecutar(accessToken, 'LIST_MY_TRIPS', {
+      estado: 'COMPLETADO',
+      pageSize: 100,
+    });
+    expect(viajes.status).toBe(200);
+    const lista = (await viajes.json()) as {
+      data: { items: { id: string; status: string; currency: string }[] };
+    };
+    const viaje = lista.data.items.find((item) => item.status === 'COMPLETADO');
+    if (viaje === undefined) {
+      console.log(
+        'Humo 015 omitido: el usuario no tiene viajes COMPLETADO; usa SMOKE_DRIVER_IDENTIFIER para completar uno.',
+      );
+      return;
+    }
+
+    const idempotencyKey = randomUUID();
+    const params = {
+      tripId: viaje.id,
+      method: 'EFECTIVO',
+      ...(viaje.currency === 'VES' ? { tasaCambio: '36.5000' } : {}),
+    };
+    const alta = await ejecutar(accessToken, 'CREATE_PAYMENT', params, idempotencyKey);
+    const textoAlta = await alta.text();
+    expect(alta.status, textoAlta).toBe(200);
+    const creado = (JSON.parse(textoAlta) as { data: { id: string; status: string } }).data;
+
+    // Resolución: el RBAC (41/115) autoriza y el BO devuelve el pago por dos vías.
+    const detalle = await ejecutar(accessToken, 'GET_PAYMENT', { paymentId: creado.id });
+    expect(detalle.status).toBe(200);
+    const listado = await ejecutar(accessToken, 'LIST_MY_PAYMENTS', { page: 1, pageSize: 100 });
+    expect(listado.status).toBe(200);
+    const paginas = (await listado.json()) as { data: { items: { id: string }[] } };
+    expect(paginas.data.items.some((item) => item.id === creado.id)).toBe(true);
+
+    // Cierre terminal y reintento con la misma clave: el histórico se conserva.
+    const rechazo = await ejecutar(accessToken, 'REJECT_PAYMENT', {
+      paymentId: creado.id,
+      reason: 'Limpieza del humo 015',
+    });
+    expect([200, 403]).toContain(rechazo.status);
+
+    const reintento = await ejecutar(accessToken, 'CREATE_PAYMENT', params, idempotencyKey);
+    const textoReintento = await reintento.text();
+    expect(reintento.status, textoReintento).toBe(200);
+    const nuevo = (JSON.parse(textoReintento) as { data: { id: string; status: string } }).data;
+    if (rechazo.status === 200) {
+      expect(nuevo.id).not.toBe(creado.id);
+      expect(nuevo.status).toBe('PENDING');
+      const limpieza = await ejecutar(accessToken, 'REJECT_PAYMENT', {
+        paymentId: nuevo.id,
+        reason: 'Limpieza del humo 015',
+      });
+      expect(limpieza.status).toBe(200);
+    } else {
+      expect(nuevo.id).toBe(creado.id);
+    }
+  }, 30_000);
+
   afterAll(async () => {
     if (creados.length === 0) return;
     const accessToken = await login();
     for (const tripId of creados) {
       const limpieza = await ejecutar(accessToken, 'CANCEL_TRIP_BY_SYSTEM', {
         tripId,
-        reason: 'Limpieza del humo 014',
+        reason: 'Limpieza del humo 014/015',
       });
       expect([200, 404, 409]).toContain(limpieza.status);
     }
