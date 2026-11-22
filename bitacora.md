@@ -739,3 +739,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 
 - **Creado** `gateway/test/viajes-grpc.test.mjs` (`node:test`). Arranca `cache-service`, `auth-service` y `api-viajes` desde `dist/` con un servidor gRPC de viajes efímero, compila y arranca el traductor, levanta Nginx en `--network host` y verifica AC-104/AC-111: `POST /api/viajes/execute` con `LIST_MY_TRIPS` responde idéntico a `POST /execute` directo y el `x-request-id` del gateway llega a los logs del servicio.
 - **Prueba en rojo:** 1/1 fallo por `ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND` (`gateway/package.json` no existe todavía), igual que T-102.
+
+## 2026-11-22 — T-104: pruebas de borde y apagado
+
+- **Creado** `gateway/test/edge.test.mjs` (`node:test`). Arranca `cache-service`, `auth-service`, `api-viajes`, el traductor y Nginx en `--network host`; verifica AC-106 (upgrade WS `101` hacia `api-viajes`), AC-107 (`429` con `Retry-After: 60` y `problem+json`/`RATE_LIMITED`), AC-108 (`x-request-id` seguro propagado y regenerado si falta o es inseguro), AC-109 (`/healthz` 200, `/` y `/api/delivery/` 503, `/api/cache/` 404).
+- **Adaptado** `gateway/test/run-local.test.mjs`: añade un `node` falso para AC-110, comprobando que el script arranca el traductor con `HOST=127.0.0.1 PORT=39103`, renderiza `server 127.0.0.1:39103;` y detiene Nginx y el traductor con `SIGTERM` (trap de proceso para limpiar el grupo).
+- **Prueba en rojo:** `edge.test.mjs` 4/4 fallos por `ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND` (sin `gateway/package.json`); `run-local.test.mjs` 1/2 fallos porque el script actual no arranca el traductor (`START_TRANSLATOR` ausente). `bash -n` sigue en verde.

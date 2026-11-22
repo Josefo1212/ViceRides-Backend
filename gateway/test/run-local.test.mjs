@@ -32,19 +32,31 @@ const falsoNginx = [
   'exit 1',
 ].join('\n');
 
-test('AC-001/AC-009: el script local es sintácticamente válido', () => {
+const falsoTraductor = [
+  '#!/bin/sh',
+  'echo "START_TRANSLATOR HOST=$HOST PORT=$PORT" >> "$LOG"',
+  'trap \'echo STOP_TRANSLATOR >> "$LOG"; exit 0\' TERM QUIT INT',
+  'while :; do sleep 1; done',
+].join('\n');
+
+test('AC-110: el script local es sintácticamente válido', () => {
   execFileSync('bash', ['-n', SCRIPT]);
 });
 
-test('AC-001/AC-009: renderiza, valida y apaga con SIGTERM', async () => {
+test('AC-110: renderiza, valida y apaga Nginx y el traductor con SIGTERM', async () => {
   const temporal = mkdtempSync(join(tmpdir(), 'vicerides-run-local-'));
   const bin = join(temporal, 'bin');
   const log = join(temporal, 'nginx.log');
   const captura = join(temporal, 'nginx.conf');
   mkdirSync(bin);
-  const falso = join(bin, 'nginx');
-  writeFileSync(falso, falsoNginx, { mode: 0o755 });
-  chmodSync(falso, 0o755);
+  for (const [nombre, contenido] of [
+    ['nginx', falsoNginx],
+    ['node', falsoTraductor],
+  ]) {
+    const archivo = join(bin, nombre);
+    writeFileSync(archivo, contenido, { mode: 0o755 });
+    chmodSync(archivo, 0o755);
+  }
 
   const proceso = spawn('bash', [SCRIPT], {
     cwd: GATEWAY_ROOT,
@@ -54,10 +66,16 @@ test('AC-001/AC-009: renderiza, valida y apaga con SIGTERM', async () => {
       PORT: '18090',
       AUTH_UPSTREAM: '127.0.0.1:39101',
       VIAJES_UPSTREAM: '127.0.0.1:39102',
+      GATEWAY_UPSTREAM_HOST: '127.0.0.1',
+      GATEWAY_UPSTREAM_PORT: '39103',
+      AUTH_GRPC_ADDRESS: '127.0.0.1:39111',
+      VIAJES_GRPC_ADDRESS: '127.0.0.1:39112',
+      GRPC_TIMEOUT_MS: '5000',
       LOG: log,
       CAPTURE: captura,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
   });
   let traza = '';
   proceso.stdout.on('data', (trozo) => (traza += trozo.toString()));
@@ -66,23 +84,38 @@ test('AC-001/AC-009: renderiza, valida y apaga con SIGTERM', async () => {
   try {
     const limite = Date.now() + 8_000;
     while (Date.now() < limite) {
-      if (existsSync(log) && readFileSync(log, 'utf8').includes('START')) break;
+      const contenido = existsSync(log) ? readFileSync(log, 'utf8') : '';
+      if (contenido.includes('START') && contenido.includes('START_TRANSLATOR')) break;
       await dormir(100);
     }
-    assert.match(readFileSync(log, 'utf8'), /START/);
+    const iniciado = existsSync(log) ? readFileSync(log, 'utf8') : '';
+    assert.match(iniciado, /START/);
+    assert.match(iniciado, /START_TRANSLATOR HOST=127\.0\.0\.1 PORT=39103/);
 
     const configuracion = readFileSync(captura, 'utf8');
     assert.match(configuracion, /listen 18090;/);
     assert.match(configuracion, /server 127\.0\.0\.1:39101;/);
     assert.match(configuracion, /server 127\.0\.0\.1:39102;/);
+    assert.match(configuracion, /server 127\.0\.0\.1:39103;/);
 
     proceso.kill('SIGTERM');
     const codigo = await new Promise((resolver) => proceso.once('exit', resolver));
     assert.ok(codigo === 0 || codigo === null || codigo === 143, `código ${codigo}: ${traza}`);
     await dormir(500);
-    assert.match(readFileSync(log, 'utf8'), /QUIT|TERM/);
+    const final = readFileSync(log, 'utf8');
+    assert.match(final, /QUIT|TERM/);
+    assert.match(final, /STOP_TRANSLATOR/);
   } finally {
-    if (proceso.exitCode === null) proceso.kill('SIGKILL');
+    if (proceso.pid !== undefined) {
+      try {
+        process.kill(-proceso.pid, 'SIGKILL');
+      } catch {
+        // El grupo ya terminó.
+      }
+      if (proceso.exitCode === null && proceso.signalCode === null) {
+        await new Promise((resolver) => proceso.once('exit', resolver));
+      }
+    }
     rmSync(temporal, { recursive: true, force: true });
   }
 });
