@@ -729,3 +729,8 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 
 - **Creado** `gateway/test/structure.test.mjs` y ampliado `gateway/test/config.test.mjs` con las comprobaciones de AC-101/102/111/113: enmienda documentada, proyecto `gateway/` con `src/`, package/lock/tsconfig propios, protos con `Execute` y envelope, template con `gateway_upstream` y los dos `location =`, Compose con `GATEWAY_UPSTREAM_*`, un solo servicio y sin Dockerfiles/TLS/scripts `docker:*`.
 - **Prueba en rojo:** `node --test test/config.test.mjs test/structure.test.mjs` → 7 pruebas, 1 pase (`nginx -t` de la configuración actual) y 6 fallos esperados por ausencia de enmienda/estructura/protos/nuevo enrutado. Todavía no se ha implementado nada de T-105…T-107.
+
+## 2026-11-22 — T-102: integración HTTP→gRPC de auth
+
+- **Creado** `gateway/test/auth-grpc.test.mjs` (`node:test`). Arranca `cache-service` y `auth-service` desde `dist/` en puertos efímeros, compila y arranca el traductor de `gateway/`, levanta Nginx efímero en `--network host` y verifica AC-103 (`/api/auth/execute` vs `/execute` directo con `GET_MY_PROFILE`) y AC-105 (metadata `x-request-id` en logs del servicio y `401 AUTH_TOKEN_INVALID` con token inválido, rechazado por el servicio).
+- **Prueba en rojo:** falla en `before` con `ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND` porque `gateway/package.json` aún no existe; por tanto tampoco hay `AuthService.Execute` ni traductor. 2/2 fallos esperados.
