@@ -138,6 +138,12 @@ const CATEGORIA_API: Readonly<Record<CategoriaTarifa, CategoriaApi>> = Object.fr
   ESTANDAR: 'STANDARD',
   EJECUTIVO: 'EXECUTIVE',
 });
+const ESTADO_BD: Readonly<Record<TripStatus, EstadoBd>> = Object.freeze({
+  REQUESTED: 'SOLICITADO',
+  IN_PROGRESS: 'EN_CURSO',
+  COMPLETED: 'COMPLETADO',
+  CANCELLED: 'CANCELADO',
+});
 const ESTADO_API: Readonly<Record<EstadoBd, TripStatus>> = Object.freeze({
   SOLICITADO: 'REQUESTED',
   EN_CURSO: 'IN_PROGRESS',
@@ -149,6 +155,9 @@ const CANCELADO_API: Readonly<Record<MotivoBd, CancelledBy>> = Object.freeze({
   CONDUCTOR: 'DRIVER',
   SISTEMA: 'SYSTEM',
 });
+
+const PAGE_SIZE_DEFAULT = 20;
+const PAGE_SIZE_MAX = 100;
 
 const iso = (fecha: Date): string => fecha.toISOString();
 const isoNula = (fecha: Date | null): string | null => (fecha === null ? null : iso(fecha));
@@ -252,6 +261,44 @@ export class Viaje {
       if (codigo === '23505') throw ErrorNegocio.conflict('El pasajero ya tiene un viaje activo');
       throw error;
     }
+  }
+
+  /** `LIST_MY_TRIPS`: viajes propios paginados con filtro opcional de estado. */
+  async listarMisViajes(input: ListarMisViajesInput = {}): Promise<ListarMisViajesData> {
+    const page = input.page ?? 1;
+    const pageSize = Math.min(input.pageSize ?? PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX);
+    const desplazamiento = (page - 1) * pageSize;
+    const estado = input.estado === undefined ? null : ESTADO_BD[input.estado];
+
+    const listar = require('ListarViajesPasajero');
+    const contar = require('ContarViajesPasajero');
+    const [viajes, total] = await Promise.all([
+      this.db.query<ViajeRow>(
+        listar.sql,
+        bind(listar, {
+          pasajeroUsuarioId: this.usuarioId,
+          estado,
+          limite: pageSize,
+          desplazamiento,
+        }),
+      ),
+      this.db.query<TotalRow>(
+        contar.sql,
+        bind(contar, { pasajeroUsuarioId: this.usuarioId, estado }),
+      ),
+    ]);
+
+    return {
+      items: viajes.rows.map(aTrip),
+      page,
+      pageSize,
+      total: total.rows[0]?.total ?? 0,
+    };
+  }
+
+  /** `GET_TRIP`: detalle propio o `404` (sin revelar existencia ajena). */
+  async obtenerViaje(input: ObtenerViajeInput): Promise<TripItem> {
+    return this.leer(input.tripId);
   }
 
   /** Zona existente y activa, o `404`/`409` (FR-005, FR-006). */

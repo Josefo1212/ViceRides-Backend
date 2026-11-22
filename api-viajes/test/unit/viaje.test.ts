@@ -221,3 +221,69 @@ describe('Trips.Viaje.solicitarViaje (T-006)', () => {
     await expect(nuevaViaje().solicitarViaje(solicitud)).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 });
+
+describe('Trips.Viaje.listarMisViajes / obtenerViaje (T-007)', () => {
+  const filaCancelada = filaViaje({
+    id: '55555555-5555-4555-8555-555555555555',
+    estado: 'CANCELADO',
+    cancelado_por: 'PASAJERO',
+    fecha_cancelacion: FECHA,
+  });
+
+  it('AC-008: pagina por defecto y filtra siempre por el usuario del JWT', async () => {
+    mapa.viajes = [filaViaje(), filaCancelada];
+    mapa.total = 2;
+    const datos = await nuevaViaje().listarMisViajes();
+
+    expect(datos.page).toBe(1);
+    expect(datos.pageSize).toBe(20);
+    expect(datos.total).toBe(2);
+    expect(datos.items.map((item) => item.status)).toEqual(['REQUESTED', 'CANCELLED']);
+    expect(sqlDe('JOIN zona zo')[0]?.params).toEqual([USER_ID, null, 20, 0]);
+    expect(sqlDe('count(*)::int AS total')[0]?.params).toEqual([USER_ID, null]);
+  });
+
+  it('AC-008: traduce el estado del filtro y calcula el desplazamiento', async () => {
+    mapa.viajes = [filaCancelada];
+    mapa.total = 7;
+    const datos = await nuevaViaje().listarMisViajes({
+      estado: 'CANCELLED',
+      page: 3,
+      pageSize: 5,
+    });
+    expect(datos.items[0]?.status).toBe('CANCELLED');
+    expect(sqlDe('JOIN zona zo')[0]?.params).toEqual([USER_ID, 'CANCELADO', 5, 10]);
+    expect(sqlDe('count(*)::int AS total')[0]?.params).toEqual([USER_ID, 'CANCELADO']);
+  });
+
+  it('AC-009: ninguna llamada amplía el alcance con un usuario de params', async () => {
+    mapa.viajes = [filaViaje()];
+    await nuevaViaje().listarMisViajes();
+    await nuevaViaje().obtenerViaje({ tripId: TRIP_ID });
+    expect(JSON.stringify(calls)).not.toContain('otro-usuario');
+    expect(calls.every((llamada) => !llamada.params.includes('otro-usuario'))).toBe(true);
+  });
+
+  it('AC-010: GET_TRIP devuelve el TripItem completo con enum y nombres traducidos', async () => {
+    mapa.viajes = [filaCancelada];
+    const item = await nuevaViaje().obtenerViaje({ tripId: filaCancelada.id as string });
+    expect(item).toMatchObject({
+      id: filaCancelada.id,
+      status: 'CANCELLED',
+      cancelledBy: 'PASSENGER',
+      originZone: 'Bella Vista',
+      destinationZone: 'Sambil',
+      cancelledAt: FECHA.toISOString(),
+      createdAt: FECHA.toISOString(),
+    });
+    expect(sqlDe('JOIN zona zo')[0]?.params).toEqual([filaCancelada.id, USER_ID]);
+  });
+
+  it('AC-010: un tripId ajeno o inexistente → 404', async () => {
+    mapa.viajes = [];
+    await expect(nuevaViaje().obtenerViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      status: 404,
+    });
+  });
+});
