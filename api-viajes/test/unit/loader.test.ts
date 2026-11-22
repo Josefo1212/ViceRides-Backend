@@ -98,7 +98,7 @@ describe('bo/Fleet/loader', () => {
 });
 
 describe('bo/Trips/queries.yaml', () => {
-  it('FR-002: es válido y contiene las 15 consultas de Trips (011 + 013)', () => {
+  it('FR-002: es válido y contiene las 25 consultas de Trips (011 + 013 + 014)', () => {
     const catalog = loadQueryCatalog(TRIPS_QUERIES);
     expect(Object.keys(catalog)).toEqual(
       expect.arrayContaining([
@@ -117,9 +117,19 @@ describe('bo/Trips/queries.yaml', () => {
         'ListarViajesPasajero',
         'ContarViajesPasajero',
         'ActualizarViajeCancelado',
+        'ObtenerConductorPorPersonaId',
+        'BuscarConductoresCercanos',
+        'ObtenerConductorPorId',
+        'AsignarConductorViaje',
+        'ListarViajesConductor',
+        'ContarViajesConductor',
+        'ObtenerViajeParaConductor',
+        'IniciarViaje',
+        'FinalizarViaje',
+        'ActualizarViajeCanceladoPor',
       ]),
     );
-    expect(Object.keys(catalog)).toHaveLength(15);
+    expect(Object.keys(catalog)).toHaveLength(25);
   });
 
   it('FR-002: los filtros opcionales usan casts de enum y la cancelación avanza updated_at', () => {
@@ -128,6 +138,54 @@ describe('bo/Trips/queries.yaml', () => {
     expect(catalog.ContarViajesPasajero?.params).toEqual(['pasajeroUsuarioId', 'estado']);
     expect(catalog.ActualizarViajeCancelado?.sql).toContain('updated_at = now()');
     expect(catalog.ActualizarViajeCancelado?.sql).toContain("estado = 'SOLICITADO'");
+  });
+
+  it('AC-018: el dispatch consulta una sola vez, con límite y sin leer persona/usuario', () => {
+    const catalog = loadQueryCatalog(TRIPS_QUERIES);
+    const candidatos = catalog.BuscarConductoresCercanos;
+    expect(candidatos?.params).toEqual(['tiposVehiculo']);
+    expect(candidatos?.sql).toContain('ANY($1::tipo_vehiculo_enum[])');
+    expect(candidatos?.sql).toContain('NOT EXISTS');
+    expect(candidatos?.sql).toContain('LIMIT 50');
+    expect(candidatos?.sql).toContain('calificacion_promedio DESC');
+    const porPersona = catalog.ObtenerConductorPorPersonaId;
+    expect(porPersona?.params).toEqual(['personaId']);
+    expect(porPersona?.sql).not.toContain('FROM persona');
+  });
+
+  it('AC-018: todas las escrituras de 014 llevan guarda de estado y updated_at', () => {
+    const catalog = loadQueryCatalog(TRIPS_QUERIES);
+    expect(catalog.AsignarConductorViaje?.sql).toContain('fecha_asignacion = now()');
+    expect(catalog.AsignarConductorViaje?.sql).toContain('conductor_id IS NULL');
+    expect(catalog.IniciarViaje?.sql).toContain('fecha_inicio = now()');
+    expect(catalog.IniciarViaje?.sql).toContain("estado = 'SOLICITADO'");
+    expect(catalog.FinalizarViaje?.sql).toContain('fecha_fin = now()');
+    expect(catalog.FinalizarViaje?.sql).toContain("estado = 'EN_CURSO'");
+    expect(catalog.ActualizarViajeCanceladoPor?.params).toEqual(['viajeId', 'motivo', 'estados']);
+    expect(catalog.ActualizarViajeCanceladoPor?.sql).toContain('ANY($3::estado_viaje_enum[])');
+    for (const nombre of [
+      'AsignarConductorViaje',
+      'IniciarViaje',
+      'FinalizarViaje',
+      'ActualizarViajeCanceladoPor',
+    ]) {
+      expect(catalog[nombre]?.sql, nombre).toContain('updated_at = now()');
+      expect(catalog[nombre]?.sql.toUpperCase(), nombre).not.toContain('DELETE');
+    }
+  });
+
+  it('AC-005: el listado del conductor filtra siempre por su conductorId del JWT', () => {
+    const catalog = loadQueryCatalog(TRIPS_QUERIES);
+    expect(catalog.ListarViajesConductor?.params).toEqual([
+      'conductorId',
+      'estado',
+      'limite',
+      'desplazamiento',
+    ]);
+    expect(catalog.ListarViajesConductor?.sql).toContain('v.conductor_id = $1::uuid');
+    expect(catalog.ListarViajesConductor?.sql).toContain('$2::estado_viaje_enum IS NULL');
+    expect(catalog.ContarViajesConductor?.params).toEqual(['conductorId', 'estado']);
+    expect(catalog.ObtenerViajeParaConductor?.params).toEqual(['viajeId', 'conductorId']);
   });
 });
 

@@ -202,3 +202,156 @@ ActualizarViajeCancelado:
       AND pasajero_usuario_id = $2
       AND estado = 'SOLICITADO'
     RETURNING id
+
+# ---------------------------------------------------------------------------
+# 014 — ciclo de vida del viaje y auto-dispatch.
+# Ninguna sentencia lee persona/usuario (identidad solo por gRPC, Art. 1.3);
+# conductor y vehiculo son propiedad de api-viajes y solo se leen aquí.
+# ---------------------------------------------------------------------------
+
+ObtenerConductorPorPersonaId:
+  description: 'Conductor de la identidad del JWT (gRPC), sin leer persona'
+  params: [personaId]
+  sql: >-
+    SELECT id
+    FROM conductor
+    WHERE persona_id = $1::uuid
+    LIMIT 1
+
+BuscarConductoresCercanos:
+  description: 'Candidatos compatibles y disponibles; tope 50, orden determinista'
+  params: [tiposVehiculo]
+  sql: >-
+    SELECT c.id, c.persona_id, c.calificacion_promedio, c.created_at
+    FROM conductor c
+    JOIN vehiculo v ON v.conductor_id = c.id
+    WHERE c.activo
+      AND c.disponible
+      AND v.activo
+      AND v.tipo_vehiculo = ANY($1::tipo_vehiculo_enum[])
+      AND NOT EXISTS (
+        SELECT 1
+        FROM viaje x
+        WHERE x.conductor_id = c.id
+          AND x.estado IN ('SOLICITADO', 'EN_CURSO')
+      )
+    ORDER BY c.calificacion_promedio DESC, c.created_at ASC, c.id ASC
+    LIMIT 50
+
+ObtenerConductorPorId:
+  description: 'Verificación final del candidato antes de asignar'
+  params: [conductorId]
+  sql: >-
+    SELECT id, activo, disponible
+    FROM conductor
+    WHERE id = $1::uuid
+    LIMIT 1
+
+AsignarConductorViaje:
+  description: 'Asigna al ganador sin cambiar el estado (SOLICITADO, D3)'
+  params: [viajeId, conductorId]
+  sql: >-
+    UPDATE viaje
+    SET conductor_id = $2::uuid,
+        fecha_asignacion = now(),
+        updated_at = now()
+    WHERE id = $1::uuid
+      AND estado = 'SOLICITADO'
+      AND conductor_id IS NULL
+    RETURNING id, conductor_id, fecha_asignacion, updated_at
+
+ListarViajesConductor:
+  description: 'Viajes del conductor del JWT con filtro de estado opcional y paginado'
+  params: [conductorId, estado, limite, desplazamiento]
+  sql: >-
+    SELECT v.id, v.pasajero_usuario_id, v.conductor_id,
+           v.origen_zona_id, zo.nombre AS origen_zona,
+           v.destino_zona_id, zd.nombre AS destino_zona,
+           v.categoria_viaje, v.moneda, v.distancia_km,
+           v.tarifa_base, v.multiplicador_demanda, v.monto_total,
+           v.estado, v.cancelado_por, v.calificacion_viaje,
+           v.fecha_solicitud, v.fecha_asignacion, v.fecha_inicio,
+           v.fecha_fin, v.fecha_cancelacion, v.updated_at
+    FROM viaje v
+    JOIN zona zo ON zo.id = v.origen_zona_id
+    JOIN zona zd ON zd.id = v.destino_zona_id
+    WHERE v.conductor_id = $1::uuid
+      AND ($2::estado_viaje_enum IS NULL OR v.estado = $2)
+    ORDER BY v.fecha_solicitud DESC, v.id
+    LIMIT $3 OFFSET $4
+
+ContarViajesConductor:
+  description: 'Total de viajes del conductor con los mismos filtros (paginación)'
+  params: [conductorId, estado]
+  sql: >-
+    SELECT count(*)::int AS total
+    FROM viaje v
+    WHERE v.conductor_id = $1::uuid
+      AND ($2::estado_viaje_enum IS NULL OR v.estado = $2)
+
+ObtenerViajeParaConductor:
+  description: 'Viaje asignado al conductor del JWT (propiedad en el WHERE)'
+  params: [viajeId, conductorId]
+  sql: >-
+    SELECT v.id, v.pasajero_usuario_id, v.conductor_id,
+           v.origen_zona_id, zo.nombre AS origen_zona,
+           v.destino_zona_id, zd.nombre AS destino_zona,
+           v.categoria_viaje, v.moneda, v.distancia_km,
+           v.tarifa_base, v.multiplicador_demanda, v.monto_total,
+           v.estado, v.cancelado_por, v.calificacion_viaje,
+           v.fecha_solicitud, v.fecha_asignacion, v.fecha_inicio,
+           v.fecha_fin, v.fecha_cancelacion, v.updated_at
+    FROM viaje v
+    JOIN zona zo ON zo.id = v.origen_zona_id
+    JOIN zona zd ON zd.id = v.destino_zona_id
+    WHERE v.id = $1::uuid
+      AND v.conductor_id = $2::uuid
+    LIMIT 1
+
+IniciarViaje:
+  description: 'SOLICITADO → EN_CURSO; guarda de estado y propiedad del conductor'
+  params: [viajeId, conductorId]
+  sql: >-
+    UPDATE viaje v
+    SET estado = 'EN_CURSO',
+        fecha_inicio = now(),
+        updated_at = now()
+    FROM zona zo, zona zd
+    WHERE v.id = $1::uuid
+      AND v.conductor_id = $2::uuid
+      AND v.estado = 'SOLICITADO'
+      AND zo.id = v.origen_zona_id
+      AND zd.id = v.destino_zona_id
+    RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona
+
+FinalizarViaje:
+  description: 'EN_CURSO → COMPLETADO; guarda de estado y propiedad del conductor'
+  params: [viajeId, conductorId]
+  sql: >-
+    UPDATE viaje v
+    SET estado = 'COMPLETADO',
+        fecha_fin = now(),
+        updated_at = now()
+    FROM zona zo, zona zd
+    WHERE v.id = $1::uuid
+      AND v.conductor_id = $2::uuid
+      AND v.estado = 'EN_CURSO'
+      AND zo.id = v.origen_zona_id
+      AND zd.id = v.destino_zona_id
+    RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona
+
+ActualizarViajeCanceladoPor:
+  description: 'Baja lógica con motivo CONDUCTOR|SISTEMA; nunca DELETE'
+  params: [viajeId, motivo, estados]
+  sql: >-
+    UPDATE viaje v
+    SET estado = 'CANCELADO',
+        cancelado_por = $2::cancelado_por_enum,
+        fecha_cancelacion = now(),
+        updated_at = now()
+    FROM zona zo, zona zd
+    WHERE v.id = $1::uuid
+      AND v.estado = ANY($3::estado_viaje_enum[])
+      AND zo.id = v.origen_zona_id
+      AND zd.id = v.destino_zona_id
+    RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona
