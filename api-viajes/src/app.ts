@@ -7,11 +7,13 @@ import { ErrorNegocio } from './errors/ErrorNegocio.js';
 import { createAuthClient, type AuthClient } from './grpc/AuthClient.js';
 import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
 import { setBoLogger } from './lib/bo-log.js';
+import { createEventBus, setEventPublisher } from './lib/events.js';
 import { setIdentityPort } from './lib/identity.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
 import { resolveRequestId } from './lib/requestId.js';
 import { routes } from './routes/routes.js';
+import { wsErrorHandler, wsRoutes } from './routes/ws.js';
 import { createSecurity, type Security } from './security/Security.js';
 import { createJwtVerifier, type JwtVerifier } from './services/JwtVerifier.js';
 
@@ -84,6 +86,7 @@ export const buildApp = (options: AppOptions) => {
   // Se registra antes que las rutas para que `websocket: true` esté disponible.
   void app.register(websocket, {
     options: { maxPayload: WS_MAX_PAYLOAD, clientTracking: true, handleProtocols },
+    errorHandler: wsErrorHandler,
     preClose,
   });
 
@@ -153,6 +156,11 @@ export const buildApp = (options: AppOptions) => {
 
   setBoLogger(options.logger);
 
+  // Bus efímero del ciclo de viaje (spec 014): el mismo publicador lo usan los
+  // BO y la ruta WS, sin persistencia ni replay (Art. 5.2, FR-013).
+  const eventBus = createEventBus({ logger: options.logger });
+  setEventPublisher(eventBus, options.logger);
+
   // Puerto de identidad (spec 012): los BO resuelven `persona`/`usuario` por
   // gRPC (Art. 1.2, 1.3) sin importar `grpc/` (Art. 5.2). Solo lectura: mapea el
   // contrato al `PersonaContext` local y descarta lo no encontrado.
@@ -197,6 +205,15 @@ export const buildApp = (options: AppOptions) => {
     cache,
     logger: options.logger,
     schemaFor,
+  });
+
+  void app.register(wsRoutes, {
+    db: options.db,
+    auth,
+    cache,
+    jwtVerifier,
+    logger: options.logger,
+    bus: eventBus,
   });
 
   return app;
