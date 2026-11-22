@@ -141,6 +141,17 @@ const resolver =
         }),
       ]);
     }
+    if (sql.includes('v.estado = ANY($3::estado_viaje_enum[])')) {
+      if (map.cancelarFilas === 0) return resultado([]);
+      return resultado([
+        filaViaje({
+          estado: 'CANCELADO',
+          cancelado_por: params[1],
+          fecha_cancelacion: FECHA_CAMBIO,
+          updated_at: FECHA_CAMBIO,
+        }),
+      ]);
+    }
     if (sql.includes('UPDATE viaje')) {
       if (map.cancelarFilas === 0) return resultado([]);
       if (map.viajes !== undefined) {
@@ -573,5 +584,122 @@ describe('Trips.Viaje.iniciarViaje / finalizarViaje (T-009)', () => {
       status: 409,
     });
     expect(eventos).toHaveLength(0);
+  });
+});
+
+describe('Trips.Viaje.cancelarPorConductor / cancelarPorSistema (T-010)', () => {
+  const CONDUCTOR_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const PERSONA_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+  const conConductor = (estado = 'SOLICITADO'): void => {
+    mapa.contextoUsuario = {
+      found: true,
+      personaId: PERSONA_ID,
+      userId: 'u-conductor',
+      email: 'conductor@example.com',
+      fullName: 'Conductor',
+      active: true,
+      ciudadId: 7,
+    };
+    mapa.conductorPorPersona = [{ id: CONDUCTOR_ID }];
+    mapa.viajeParaConductor = [filaViaje({ conductor_id: CONDUCTOR_ID, estado })];
+  };
+
+  it('AC-009: el conductor cancela su viaje → CANCELADO/DRIVER, updated_at y evento', async () => {
+    conConductor();
+    mapa.viajes = [filaViaje({ conductor_id: CONDUCTOR_ID })];
+
+    const item = await nuevaViaje().cancelarPorConductor({ tripId: TRIP_ID });
+
+    expect(item).toMatchObject({
+      id: TRIP_ID,
+      status: 'CANCELLED',
+      cancelledBy: 'DRIVER',
+      cancelledAt: FECHA_CAMBIO.toISOString(),
+      updatedAt: FECHA_CAMBIO.toISOString(),
+    });
+    expect(sqlDe('v.estado = ANY($3::estado_viaje_enum[])')[0]?.params).toEqual([
+      TRIP_ID,
+      'CONDUCTOR',
+      ['SOLICITADO', 'EN_CURSO'],
+    ]);
+    expect(eventos).toHaveLength(1);
+    expect(eventos[0]).toMatchObject({
+      event: 'trip.cancelled',
+      tripId: TRIP_ID,
+      requestId: 'req-1',
+      data: { status: 'CANCELLED', cancelledBy: 'DRIVER' },
+    });
+  });
+
+  it('AC-010: el sistema cancela con reason → CANCELADO/SYSTEM, reason solo en el evento', async () => {
+    mapa.viajes = [filaViaje({ estado: 'EN_CURSO' })];
+
+    const item = await nuevaViaje().cancelarPorSistema({
+      tripId: TRIP_ID,
+      reason: 'Fraude detectado',
+    });
+
+    expect(item).toMatchObject({ status: 'CANCELLED', cancelledBy: 'SYSTEM' });
+    const update = sqlDe('v.estado = ANY($3::estado_viaje_enum[])')[0];
+    expect(update?.params).toEqual([TRIP_ID, 'SISTEMA', ['SOLICITADO', 'EN_CURSO']]);
+    expect(JSON.stringify(update?.params)).not.toContain('Fraude detectado');
+    expect(eventos[0]).toMatchObject({
+      event: 'trip.cancelled',
+      reason: 'Fraude detectado',
+      data: { cancelledBy: 'SYSTEM' },
+    });
+  });
+
+  it('AC-009: viaje ajeno → 404 sin UPDATE ni evento', async () => {
+    conConductor();
+    mapa.viajeParaConductor = [];
+    await expect(nuevaViaje().cancelarPorConductor({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      status: 404,
+    });
+    expect(sqlDe('v.estado = ANY($3::estado_viaje_enum[])')).toHaveLength(0);
+    expect(eventos).toHaveLength(0);
+  });
+
+  it('AC-009/AC-010: estado no cancelable → 409 sin UPDATE ni evento', async () => {
+    conConductor('COMPLETADO');
+    await expect(nuevaViaje().cancelarPorConductor({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      status: 409,
+    });
+
+    mapa.viajes = [filaViaje({ estado: 'CANCELADO' })];
+    await expect(nuevaViaje().cancelarPorSistema({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      status: 409,
+    });
+    expect(sqlDe('v.estado = ANY($3::estado_viaje_enum[])')).toHaveLength(0);
+    expect(eventos).toHaveLength(0);
+  });
+
+  it('AC-017: carrera perdida (0 filas) → 409 sin evento', async () => {
+    conConductor();
+    mapa.cancelarFilas = 0;
+    await expect(nuevaViaje().cancelarPorConductor({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      status: 409,
+    });
+    expect(eventos).toHaveLength(0);
+  });
+
+  it('AC-010: viaje inexistente para el sistema → 404 sin UPDATE', async () => {
+    mapa.viajes = [];
+    await expect(nuevaViaje().cancelarPorSistema({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      status: 404,
+    });
+    expect(sqlDe('v.estado = ANY($3::estado_viaje_enum[])')).toHaveLength(0);
+  });
+
+  it('Art. 2.4: ninguna cancelación ejecuta DELETE', async () => {
+    conConductor();
+    await nuevaViaje().cancelarPorConductor({ tripId: TRIP_ID });
+    expect(calls.some((llamada) => llamada.sql.includes('DELETE'))).toBe(false);
   });
 });

@@ -62,6 +62,14 @@ export interface ObtenerViajeInput {
   readonly tripId: string;
 }
 
+/**
+ * Entrada de `CANCEL_TRIP_BY_SYSTEM`. `reason` solo alimenta el evento WS;
+ * no existe columna en `viaje` y nunca se envía al SQL (Art. 2.4).
+ */
+export interface CancelarPorSistemaInput extends ObtenerViajeInput {
+  readonly reason?: string;
+}
+
 /** Viaje en la forma del contrato, en inglés `camelCase` (Art. 4.4). */
 export interface TripItem {
   readonly id: string;
@@ -463,6 +471,59 @@ export class Viaje {
       throw ErrorNegocio.conflict('El viaje ya no se puede cancelar');
     }
     return this.leer(input.tripId);
+  }
+
+  /**
+   * `CANCEL_TRIP_BY_DRIVER`: propiedad verificada en la lectura del conductor
+   * (404 si es ajeno), baja lógica con `cancelado_por = CONDUCTOR` y evento.
+   */
+  async cancelarPorConductor(input: ObtenerViajeInput): Promise<TripItem> {
+    const conductorId = await this.conductorDelJwt();
+    const actual = await this.leerParaConductor(input.tripId, conductorId);
+    this.exigirCancelable(actual);
+    return this.ejecutarCancelacion(input.tripId, 'CONDUCTOR');
+  }
+
+  /**
+   * `CANCEL_TRIP_BY_SYSTEM`: no exige propiedad (permiso de operación), pero sí
+   * existencia (404). `reason` viaja solo en el evento, nunca en el SQL.
+   */
+  async cancelarPorSistema(input: CancelarPorSistemaInput): Promise<TripItem> {
+    const actual = await this.leer(input.tripId);
+    this.exigirCancelable(actual);
+    return this.ejecutarCancelacion(input.tripId, 'SISTEMA', input.reason);
+  }
+
+  /** Transición cancelable: solo desde `SOLICITADO` o `EN_CURSO` (409 si no). */
+  private exigirCancelable(actual: TripItem): void {
+    if (!puedeTransitar(ESTADO_BD[actual.status], 'CANCELADO')) {
+      throw ErrorNegocio.conflict('El viaje no se puede cancelar desde su estado actual');
+    }
+  }
+
+  /** Baja lógica (nunca `DELETE`) con guarda de carrera y evento posterior. */
+  private async ejecutarCancelacion(
+    viajeId: string,
+    motivo: MotivoBd,
+    reason?: string,
+  ): Promise<TripItem> {
+    const actualizar = require('ActualizarViajeCanceladoPor');
+    const cancelado = await this.db.query<ViajeRow>(
+      actualizar.sql,
+      bind(actualizar, { viajeId, motivo, estados: ['SOLICITADO', 'EN_CURSO'] }),
+    );
+    const fila = cancelado.rows[0];
+    if (fila === undefined) throw ErrorNegocio.conflict('El viaje ya no se puede cancelar');
+
+    const item = aTrip(fila);
+    emitTripEvent({
+      event: 'trip.cancelled',
+      tripId: item.id,
+      data: item,
+      requestId: this.requestId,
+      ...(reason === undefined ? {} : { reason }),
+    });
+    return item;
   }
 
   /** Viaje asignado al conductor del JWT o `404` (propiedad en el `WHERE`). */
