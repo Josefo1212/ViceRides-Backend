@@ -343,6 +343,36 @@ export class Viaje {
     };
   }
 
+  /**
+   * `LIST_MY_DRIVER_TRIPS`: viajes asignados al conductor del JWT. El
+   * `conductorId` se resuelve por gRPC → `ObtenerConductorPorPersonaId`; ningún
+   * parámetro puede ampliar el alcance (AC-005).
+   */
+  async listarViajesConductor(input: ListarMisViajesInput = {}): Promise<ListarMisViajesData> {
+    const conductorId = await this.conductorDelJwt();
+    const page = input.page ?? 1;
+    const pageSize = Math.min(input.pageSize ?? PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX);
+    const desplazamiento = (page - 1) * pageSize;
+    const estado = input.estado === undefined ? null : ESTADO_BD[input.estado];
+
+    const listar = require('ListarViajesConductor');
+    const contar = require('ContarViajesConductor');
+    const [viajes, total] = await Promise.all([
+      this.db.query<ViajeRow>(
+        listar.sql,
+        bind(listar, { conductorId, estado, limite: pageSize, desplazamiento }),
+      ),
+      this.db.query<TotalRow>(contar.sql, bind(contar, { conductorId, estado })),
+    ]);
+
+    return {
+      items: viajes.rows.map(aTrip),
+      page,
+      pageSize,
+      total: total.rows[0]?.total ?? 0,
+    };
+  }
+
   /** `GET_TRIP`: detalle propio o `404` (sin revelar existencia ajena). */
   async obtenerViaje(input: ObtenerViajeInput): Promise<TripItem> {
     return this.leer(input.tripId);
@@ -374,6 +404,22 @@ export class Viaje {
       throw ErrorNegocio.conflict('El viaje ya no se puede cancelar');
     }
     return this.leer(input.tripId);
+  }
+
+  /** Conductor de la identidad del JWT (gRPC) o `404` (AC-005). */
+  private async conductorDelJwt(): Promise<string> {
+    const contexto = await requireIdentity().getUserContext(this.usuarioId);
+    if (contexto === undefined || !contexto.found) {
+      throw ErrorNegocio.notFound('El usuario no tiene un conductor');
+    }
+    const consulta = require('ObtenerConductorPorPersonaId');
+    const resultado = await this.db.query<IdRow>(
+      consulta.sql,
+      bind(consulta, { personaId: contexto.personaId }),
+    );
+    const fila = resultado.rows[0];
+    if (fila === undefined) throw ErrorNegocio.notFound('El usuario no tiene un conductor');
+    return fila.id;
   }
 
   /**

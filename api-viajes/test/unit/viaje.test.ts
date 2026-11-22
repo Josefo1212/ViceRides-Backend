@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Viaje } from '../../src/bo/Trips/Viaje.js';
 import type { Database } from '../../src/database/Database.js';
 import type { UserContext } from '../../src/lib/context.js';
-import { setIdentityPort } from '../../src/lib/identity.js';
+import { setIdentityPort, type PersonaContext } from '../../src/lib/identity.js';
 
 const USER_ID = '22222222-2222-4222-8222-222222222222';
 const TRIP_ID = '44444444-4444-4444-8444-444444444444';
@@ -71,8 +71,12 @@ interface Mapa {
   insertar?: Row[];
   insertarError?: unknown;
   viajes?: Row[];
+  viajesConductor?: Row[];
+  conductorPorPersona?: Row[];
   total?: number;
+  totalConductor?: number;
   cancelarFilas?: number;
+  contextoUsuario?: PersonaContext & { found: boolean };
 }
 
 /** Resolver compartido por las cuatro actions; distingue las consultas por SQL. */
@@ -86,8 +90,17 @@ const resolver =
     if (sql.includes("estado IN ('SOLICITADO', 'EN_CURSO')")) {
       return resultado(map.activo ?? []);
     }
+    if (sql.includes('v.conductor_id = $1::uuid') && sql.includes('count(*)::int AS total')) {
+      return resultado([{ total: map.totalConductor ?? 0 }]);
+    }
     if (sql.includes('count(*)::int AS total')) {
       return resultado([{ total: map.total ?? map.solicitudes ?? 0 }]);
+    }
+    if (sql.includes('WHERE persona_id = $1::uuid')) {
+      return resultado(map.conductorPorPersona ?? []);
+    }
+    if (sql.includes('v.conductor_id = $1::uuid') && sql.includes('JOIN zona zo')) {
+      return resultado(map.viajesConductor ?? map.viajes ?? [filaViaje()]);
     }
     if (sql.includes('INSERT INTO viaje')) {
       if (map.insertarError !== undefined) throw map.insertarError;
@@ -141,7 +154,7 @@ beforeEach(() => {
   db = doble.db;
   calls = doble.calls;
   setIdentityPort({
-    getUserContext: async () => undefined,
+    getUserContext: async () => mapa.contextoUsuario,
     getPersonasContext: async () => [],
   });
 });
@@ -359,5 +372,66 @@ describe('Trips.Viaje.cancelarViaje (T-008)', () => {
       code: 'CONFLICT',
       status: 409,
     });
+  });
+});
+
+describe('Trips.Viaje.listarViajesConductor (T-008)', () => {
+  const CONDUCTOR_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const PERSONA_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const contextoConductor: PersonaContext & { found: boolean } = {
+    found: true,
+    personaId: PERSONA_ID,
+    userId: 'u-conductor',
+    email: 'conductor@example.com',
+    fullName: 'Conductor',
+    active: true,
+    ciudadId: 7,
+  };
+
+  it('AC-005: solo lista los viajes de su conductor, con total y paginación', async () => {
+    mapa.contextoUsuario = contextoConductor;
+    mapa.conductorPorPersona = [{ id: CONDUCTOR_ID }];
+    mapa.viajesConductor = [filaViaje({ id: TRIP_ID, conductor_id: CONDUCTOR_ID })];
+    mapa.totalConductor = 3;
+
+    const datos = await nuevaViaje().listarViajesConductor({
+      estado: 'IN_PROGRESS',
+      page: 2,
+      pageSize: 10,
+    });
+
+    expect(datos.items).toHaveLength(1);
+    expect(datos.items[0]?.driverId).toBe(CONDUCTOR_ID);
+    expect(datos.page).toBe(2);
+    expect(datos.pageSize).toBe(10);
+    expect(datos.total).toBe(3);
+    expect(sqlDe('WHERE persona_id = $1::uuid')[0]?.params).toEqual([PERSONA_ID]);
+    expect(sqlDe('v.conductor_id = $1::uuid')).toHaveLength(2);
+    expect(sqlDe('v.conductor_id = $1::uuid').map((c) => c.params)).toEqual([
+      [CONDUCTOR_ID, 'EN_CURSO', 10, 10],
+      [CONDUCTOR_ID, 'EN_CURSO'],
+    ]);
+  });
+
+  it('AC-005: el conductorId nunca sale de params, siempre del JWT', async () => {
+    mapa.contextoUsuario = contextoConductor;
+    mapa.conductorPorPersona = [{ id: CONDUCTOR_ID }];
+    await nuevaViaje().listarViajesConductor({ conductorId: 'otro-conductor' } as never);
+    expect(JSON.stringify(calls)).not.toContain('otro-conductor');
+  });
+
+  it('AC-005: sin contexto de usuario o sin conductor → 404', async () => {
+    await expect(nuevaViaje().listarViajesConductor()).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      status: 404,
+    });
+
+    mapa.contextoUsuario = contextoConductor;
+    mapa.conductorPorPersona = [];
+    await expect(nuevaViaje().listarViajesConductor()).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      status: 404,
+    });
+    expect(sqlDe('v.conductor_id = $1::uuid')).toHaveLength(0);
   });
 });
