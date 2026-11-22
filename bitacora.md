@@ -734,3 +734,8 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 
 - **Creado** `gateway/test/auth-grpc.test.mjs` (`node:test`). Arranca `cache-service` y `auth-service` desde `dist/` en puertos efímeros, compila y arranca el traductor de `gateway/`, levanta Nginx efímero en `--network host` y verifica AC-103 (`/api/auth/execute` vs `/execute` directo con `GET_MY_PROFILE`) y AC-105 (metadata `x-request-id` en logs del servicio y `401 AUTH_TOKEN_INVALID` con token inválido, rechazado por el servicio).
 - **Prueba en rojo:** falla en `before` con `ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND` porque `gateway/package.json` aún no existe; por tanto tampoco hay `AuthService.Execute` ni traductor. 2/2 fallos esperados.
+
+## 2026-11-22 — T-103: integración HTTP→gRPC de viajes
+
+- **Creado** `gateway/test/viajes-grpc.test.mjs` (`node:test`). Arranca `cache-service`, `auth-service` y `api-viajes` desde `dist/` con un servidor gRPC de viajes efímero, compila y arranca el traductor, levanta Nginx en `--network host` y verifica AC-104/AC-111: `POST /api/viajes/execute` con `LIST_MY_TRIPS` responde idéntico a `POST /execute` directo y el `x-request-id` del gateway llega a los logs del servicio.
+- **Prueba en rojo:** 1/1 fallo por `ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND` (`gateway/package.json` no existe todavía), igual que T-102.
