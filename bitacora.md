@@ -454,3 +454,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Diseño:** ampliar `Trips` con el BO `Pago` (5 actions) y 7 consultas nuevas en `Trips/queries.yaml` (25 → 32); máquina pura `estados-pago.ts` con mapeo DW `PENDING|APPROVED|REJECTED`; idempotencia resuelta en BD por `uq_pago_idempotency` con relectura en `23505`; cierre manual sin pasarela y sin eventos WS.
 - **Migraciones:** DDL `api-viajes/db/migrations/003_pago_idempotency.sql` (columna `idempotency_key varchar(64)` + índice único parcial, reentrante) y DML `auth-service/db/migrations/011_payment_actions.sql` (5 actions / 12 permisos; 36 → 41 actions y 103 → 115 permisos). Sin cambios en `db/init.sql`, `db/schema.dbml`, `.proto` ni `cache-service`.
 - **Decisión del Plan:** se mantiene la unión cerrada de `ErrorCode` (como en `013`/`014`); los tokens específicos de pago viajan en el `detail` de RFC 9457 con `code` genérico (`CONFLICT`/`BAD_REQUEST`), por lo que `ErrorNegocio.ts` y `problem.ts` no cambian. Importes y tasa como cadenas decimales (NFR-001).
+
+## 2026-11-22 — Compuertas de Plan y Tasks de `015-pagos` aprobadas
+
+- El responsable aprobó el Plan y la decisión de `ErrorCode` (tokens en `detail`, sin miembros nuevos). `plan.md`, `data-model.md` y `contracts/` quedan marcados como aprobados.
+- **`api-viajes/specs/015-pagos/tasks.md` creado** (gitignored): 14 tareas **T-019…T-032**, todas sin marcar, en 4 fases (A migración/catálogo/estado/HTTP, B BO `Pago`, C RBAC+integración, D documentación y cierre). Regla de un commit por tarea, prueba primero por `AC-xxx` y methods del BO en el prototipo.
+- Áncoras de ejecución: T-019 DDL `003`, T-020 catálogo a 32 sentencias, T-024 `crearPago`, T-027 DML `011`, T-030 recarga a 41/115, T-032 cierre. Aún no se ha escrito código de producción: siguiente paso es T-019, empezando por la prueba que falla.
