@@ -49,6 +49,7 @@ message PersonaContext {
   string email = 4;             // persona.email
   string fullName = 5;          // nombres || ' ' || apellidos
   bool active = 6;              // usuario.activo
+  int32 ciudadId = 7;           // persona.ciudad_id (nuevo en 014, aditivo)
 }
 
 message GetPersonasContextResponse {
