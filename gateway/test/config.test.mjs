@@ -11,13 +11,16 @@ const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const TEMPLATE = join(GATEWAY_ROOT, 'nginx.conf.template');
 const COMPOSE = join(REPO_ROOT, 'docker-compose.yml');
 const NGINX_IMAGE = 'nginx:1.29-alpine';
-const VARIABLES = '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM}';
+const VARIABLES =
+  '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM} ${GATEWAY_UPSTREAM_HOST} ${GATEWAY_UPSTREAM_PORT}';
 
 const entorno = {
   ...process.env,
   PORT: '8080',
   AUTH_UPSTREAM: '127.0.0.1:3001',
   VIAJES_UPSTREAM: '127.0.0.1:3002',
+  GATEWAY_UPSTREAM_HOST: '127.0.0.1',
+  GATEWAY_UPSTREAM_PORT: '3000',
   GATEWAY_PORT: '8080',
 };
 
@@ -28,12 +31,19 @@ const renderizar = () =>
     encoding: 'utf8',
   });
 
-test('AC-001/AC-007/AC-012: el template parametriza upstreams y no expone servicios internos', () => {
+test('AC-101/AC-103/AC-104: el template parametriza upstreams y no expone servicios internos', () => {
   const configuracion = renderizar();
 
   assert.match(configuracion, /listen\s+8080\s*;/);
   assert.match(configuracion, /upstream\s+auth_upstream\s*\{[^}]*127\.0\.0\.1:3001/s);
   assert.match(configuracion, /upstream\s+viajes_upstream\s*\{[^}]*127\.0\.0\.1:3002/s);
+  assert.match(configuracion, /upstream\s+gateway_upstream\s*\{[^}]*127\.0\.0\.1:3000/s);
+  assert.match(configuracion, /location\s*=\s*\/api\/auth\/execute/);
+  assert.match(configuracion, /location\s*=\s*\/api\/viajes\/execute/);
+  assert.match(configuracion, /proxy_pass\s+http:\/\/gateway_upstream\/execute/);
+  assert.match(configuracion, /proxy_set_header\s+X-Gateway-Service\s+auth/);
+  assert.match(configuracion, /proxy_set_header\s+X-Gateway-Service\s+viajes/);
+  assert.match(configuracion, /proxy_set_header\s+Idempotency-Key\s+\$http_idempotency_key/);
   assert.match(configuracion, /location\s+\/api\/auth\//);
   assert.match(configuracion, /location\s+\/api\/viajes\//);
   assert.match(configuracion, /proxy_pass\s+http:\/\/auth_upstream\//);
@@ -66,6 +76,8 @@ test('AC-001/AC-010: el Compose raíz define solo el gateway', () => {
   const gateway = resultado.services.gateway;
   assert.equal(gateway.image, 'nginx:1.29-alpine');
   assert.equal(gateway.build, undefined);
+  assert.equal(gateway.environment.GATEWAY_UPSTREAM_HOST, '127.0.0.1');
+  assert.equal(gateway.environment.GATEWAY_UPSTREAM_PORT, '3000');
   assert.deepEqual(
     gateway.ports.map((puerto) => ({ published: puerto.published, target: puerto.target })),
     [{ published: '8080', target: 80 }],

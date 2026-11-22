@@ -724,3 +724,8 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - El usuario aprobó el Plan. Se abrió `gateway/specs/001-gateway-http-grpc/tasks.md` con T-101…T-108, todas sin marcar, prueba primero por `AC-xxx` y un commit por tarea.
 - Orden: Fase A T-101 estática y T-102/T-103/T-104 integración (auth, viajes, borde); Fase B T-105 enmienda/protos/pipeline compartido, T-106 traductor `src/`, T-107 Nginx + arranque local; Fase C T-108 verificación y cierre `docs:`.
 - Sigue sin haberse tocado código, documentos gobernantes ni infraestructura. Próxima compuerta: aprobación de Tasks; solo entonces se empieza con T-101 en rojo.
+
+## 2026-11-22 — T-101: contrato estático de gateway gRPC
+
+- **Creado** `gateway/test/structure.test.mjs` y ampliado `gateway/test/config.test.mjs` con las comprobaciones de AC-101/102/111/113: enmienda documentada, proyecto `gateway/` con `src/`, package/lock/tsconfig propios, protos con `Execute` y envelope, template con `gateway_upstream` y los dos `location =`, Compose con `GATEWAY_UPSTREAM_*`, un solo servicio y sin Dockerfiles/TLS/scripts `docker:*`.
+- **Prueba en rojo:** `node --test test/config.test.mjs test/structure.test.mjs` → 7 pruebas, 1 pase (`nginx -t` de la configuración actual) y 6 fallos esperados por ausencia de enmienda/estructura/protos/nuevo enrutado. Todavía no se ha implementado nada de T-105…T-107.

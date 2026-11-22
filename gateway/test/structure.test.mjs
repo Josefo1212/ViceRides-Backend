@@ -1,0 +1,72 @@
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const existe = (ruta) => existsSync(join(REPO_ROOT, ruta));
+const leer = (ruta) => readFileSync(join(REPO_ROOT, ruta), 'utf8');
+
+test('AC-101: la enmienda arquitectural está documentada', () => {
+  const constitucion = leer('constitucion.md');
+  assert.doesNotMatch(constitucion, /El gateway NO traduce protocolos/i);
+  assert.match(constitucion, /traductor/i);
+  assert.match(constitucion, /gRPC/i);
+
+  const agente = leer('agent.md');
+  assert.match(agente, /traductor/i);
+  assert.match(agente, /Nginx/i);
+
+  assert.match(leer('bitacora.md'), /001-gateway-http-grpc/);
+});
+
+test('AC-102: gateway es un proyecto pnpm independiente con src/', () => {
+  const requeridos = [
+    'gateway/src',
+    'gateway/package.json',
+    'gateway/tsconfig.json',
+    'gateway/pnpm-lock.yaml',
+    'gateway/proto',
+    'gateway/test',
+  ];
+  for (const ruta of requeridos) {
+    assert.ok(existe(ruta), `falta ${ruta}`);
+  }
+
+  const raiz = JSON.parse(leer('package.json'));
+  assert.equal(raiz.workspaces, undefined);
+  assert.ok(!Object.keys(raiz.scripts ?? {}).some((script) => script.startsWith('docker:')));
+  assert.equal(raiz.scripts.dev.includes('yellow'), true);
+
+  const paquete = JSON.parse(leer('gateway/package.json'));
+  assert.equal(paquete.workspaces, undefined);
+  assert.ok(paquete.scripts?.dev ?? paquete.scripts?.start);
+});
+
+test('AC-111: los protos declaran Execute y el envelope de error', () => {
+  const contratos = ['auth-service/proto/auth.proto', 'api-viajes/proto/viajes.proto'];
+  for (const ruta of contratos) {
+    const proto = leer(ruta);
+    assert.match(proto, /rpc\s+Execute\s*\(/);
+    assert.match(proto, /message\s+ExecuteRequest/);
+    assert.match(proto, /message\s+ExecuteResponse/);
+    assert.match(proto, /string\s+action\s*=\s*1/);
+    assert.match(proto, /bool\s+ok\s*=\s*1/);
+    assert.match(proto, /google\.protobuf\.Struct\s+data\s*=\s*2/);
+    assert.match(proto, /int32\s+status\s*=\s*3/);
+    assert.match(proto, /string\s+code\s*=\s*4/);
+    assert.match(proto, /string\s+detail\s*=\s*5/);
+    assert.match(proto, /string\s+instance\s*=\s*6/);
+  }
+});
+
+test('AC-113: Compose mínimo, sin Dockerfiles ni scripts docker:*', () => {
+  const compose = leer('docker-compose.yml');
+  assert.match(compose, /GATEWAY_UPSTREAM_HOST/);
+  assert.match(compose, /GATEWAY_UPSTREAM_PORT/);
+
+  assert.deepEqual(globSync('**/Dockerfile*', { cwd: REPO_ROOT }), []);
+  assert.ok(!Object.keys(JSON.parse(leer('package.json')).scripts ?? {}).some((s) => s.startsWith('docker:')));
+  assert.doesNotMatch(compose, /cloudflare|certbot|letsencrypt/i);
+});
