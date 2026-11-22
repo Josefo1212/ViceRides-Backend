@@ -46,6 +46,12 @@ for (const { label, ac, catalog } of CATALOGOS) {
       await client.end();
     });
 
+    if (label === 'Trips') {
+      it('AC-016: el catálogo ampliado contiene las 15 sentencias de 011 + 013', () => {
+        expect(Object.keys(catalog)).toHaveLength(15);
+      });
+    }
+
     for (const [name, definition] of Object.entries(catalog)) {
       it(`${ac}: ${name} compila contra la BD`, async () => {
         const prepared = `chk_${name}`;
