@@ -230,7 +230,10 @@ export class Viaje {
     await this.exigirSinViajeActivo();
 
     const demandar = require('ContarSolicitudesPorZona');
-    const conteo = await this.db.query<TotalRow>(demandar.sql, bind(demandar, { zonaId: input.origenZonaId }));
+    const conteo = await this.db.query<TotalRow>(
+      demandar.sql,
+      bind(demandar, { zonaId: input.origenZonaId }),
+    );
     const tarifa = calcularTarifa({
       categoria: CATEGORIA_BD[categoria],
       moneda,
@@ -333,10 +336,7 @@ export class Viaje {
   /** Zona existente y activa, o `404`/`409` (FR-005, FR-006). */
   private async exigirZonaActiva(zonaId: number): Promise<void> {
     const query = require('ObtenerZonaPorId');
-    const resultado = await this.db.query<{ activo: boolean }>(
-      query.sql,
-      bind(query, { zonaId }),
-    );
+    const resultado = await this.db.query<{ activo: boolean }>(query.sql, bind(query, { zonaId }));
     const fila = resultado.rows[0];
     if (fila === undefined) throw ErrorNegocio.notFound('La zona indicada no existe');
     if (fila.activo === false) throw ErrorNegocio.conflict('La zona indicada está inactiva');

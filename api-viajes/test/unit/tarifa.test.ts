@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  BANDAS_DEMANDA,
-  TARIFAS,
-  calcularTarifa,
-  round2,
-} from '../../src/bo/Trips/tarifa.js';
+import { BANDAS_DEMANDA, TARIFAS, calcularTarifa, round2 } from '../../src/bo/Trips/tarifa.js';
 
 const CALCULO = {
   categoria: 'ESTANDAR' as const,

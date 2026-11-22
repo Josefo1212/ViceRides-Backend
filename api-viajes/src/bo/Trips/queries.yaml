@@ -117,7 +117,18 @@ ExisteViajeActivoPasajero:
 
 InsertarViaje:
   description: 'Alta de la solicitud; estado/fecha por defecto, campos de pago y calificación NULL'
-  params: [pasajeroUsuarioId, origenZonaId, destinoZonaId, categoria, moneda, distanciaKm, tarifaBase, multiplicadorDemanda, montoTotal]
+  params:
+    [
+      pasajeroUsuarioId,
+      origenZonaId,
+      destinoZonaId,
+      categoria,
+      moneda,
+      distanciaKm,
+      tarifaBase,
+      multiplicadorDemanda,
+      montoTotal,
+    ]
   sql: >-
     INSERT INTO viaje (
       pasajero_usuario_id, origen_zona_id, destino_zona_id,

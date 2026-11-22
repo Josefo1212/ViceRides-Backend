@@ -135,7 +135,8 @@ describe('viaje — POST /execute (integración)', () => {
     }
 
     const users = new Map<string, AuthDoubleUser>();
-    for (const usuario of usuarios) users.set(usuario.userId, { email: usuario.email, active: true });
+    for (const usuario of usuarios)
+      users.set(usuario.userId, { email: usuario.email, active: true });
 
     const permisos = new Set<string>();
     for (const perfil of ['Pasajero', 'Superusuario']) {
@@ -372,10 +373,7 @@ describe('viaje — POST /execute (integración)', () => {
   });
 
   it('AC-008: LIST_MY_TRIPS pagina, filtra y totales solo del pasajero del JWT', async () => {
-    const cancelados = [
-      await insertarViaje(0, 'CANCELADO'),
-      await insertarViaje(0, 'CANCELADO'),
-    ];
+    const cancelados = [await insertarViaje(0, 'CANCELADO'), await insertarViaje(0, 'CANCELADO')];
     await insertarViaje(0, 'COMPLETADO');
     const response = await ejecutar(await principal(), 'LIST_MY_TRIPS', {
       estado: 'CANCELLED',

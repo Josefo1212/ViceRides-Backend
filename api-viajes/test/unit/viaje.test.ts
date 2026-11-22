@@ -229,9 +229,13 @@ describe('Trips.Viaje.solicitarViaje (T-006)', () => {
 
   it('FR-006: 23503 → 404 y 23505 → 409 (redes de seguridad de la BD)', async () => {
     mapa.insertarError = { code: '23503' };
-    await expect(nuevaViaje().solicitarViaje(solicitud)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(nuevaViaje().solicitarViaje(solicitud)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
     mapa.insertarError = { code: '23505' };
-    await expect(nuevaViaje().solicitarViaje(solicitud)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(nuevaViaje().solicitarViaje(solicitud)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
   });
 });
 
