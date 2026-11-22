@@ -185,7 +185,8 @@ before(async () => {
     PORT: String(viajesPort),
     GRPC_PORT: String(viajesGrpc),
     HOST: '0.0.0.0',
-    LOG_LEVEL: 'info',
+    // El RPC Execute solo registra la metadata a nivel debug (sin auditoria).
+    LOG_LEVEL: 'debug',
     AUTH_GRPC_ADDRESS: `127.0.0.1:${authGrpc}`,
     CACHE_GRPC_ADDRESS: `127.0.0.1:${cacheGrpc}`,
   });

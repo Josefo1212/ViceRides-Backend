@@ -760,3 +760,28 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Traductor:** `src/config/env.ts` valida `HOST=127.0.0.1`, `PORT=3000`, direcciones gRPC y timeouts con Zod (fail-fast); `src/grpc/{loadProto,ExecuteClient,clients}.ts` cargan los protos en runtime y exponen un cliente `Execute` por servicio; `src/lib/{struct,requestId,logger,problem}.ts` aíslan `google.protobuf.Struct`, el `x-request-id` seguro, los logs JSON sin secretos y el mapeado de errores gRPC/envelope a `application/problem+json`.
 - **Ruta interna:** `src/routes/execute.ts` expone `GET /healthz` y `POST /execute`, lee `X-Gateway-Service` (inyectado por Nginx), propaga `authorization`, `x-request-id` e `idempotency-key` como metadata gRPC y devuelve `{ ok: true, data }` o `problem+json`; `src/server.ts` e `src/index.ts` contienen el ciclo de vida con apagado ordenado e idempotente. Sin BD, sin validación JWT/RBAC y sin exponer puertos internos.
 - **Verificación:** `pnpm --dir gateway run typecheck`, `lint` y `build` limpios. Integración con servicios reales en Neon de desarrollo: `auth-grpc.test.mjs` 2/2 (AC-103, AC-105) y `viajes-grpc.test.mjs` 1/1 (AC-104/AC-111) en verde; el mismo traductor sirvió a las pruebas de borde de T-104. Las fallas restantes de `edge`/`config`/`run-local`/`structure` pertenecen a T-107 (Nginx, Compose y script local) y al cambio local de colores del responsable.
+
+## 2026-11-22 — T-107: enrutado de Nginx, Compose y arranque local
+
+- **Nginx:** `nginx.conf.template` añade `gateway_upstream` con
+  `${GATEWAY_UPSTREAM_HOST}:${GATEWAY_UPSTREAM_PORT}` y dos ubicaciones exactas
+  `location = /api/auth/execute` y `location = /api/viajes/execute`. Ambas
+  reenvían a `http://gateway_upstream/execute`, inyectan `X-Gateway-Service`
+  (`auth`/`viajes`), propagan `Idempotency-Key` y `X-Request-ID`, conservan los
+  límites 10/min (auth) y 100/min (global) y ocultan el `X-Request-ID` del
+  traductor para que Nginx emita una sola cabecera. Los prefijos `/api/auth/` y
+  `/api/viajes/` siguen yendo a los servicios (WS HTTP/1.1 con 3600 s), sin
+  rutas a puertos internos.
+- **Compose:** `docker-compose.yml` mantiene únicamente el servicio `gateway`
+  y añade `GATEWAY_UPSTREAM_HOST`/`GATEWAY_UPSTREAM_PORT` al entorno y al filtro
+  `NGINX_ENVSUBST_FILTER`, sin imágenes propias ni `build:`.
+- **Arranque local:** `scripts/run-local.sh` compila/arranca el traductor en
+  `GATEWAY_UPSTREAM_HOST:PORT`, levanta y valida Nginx, y apaga ambos procesos
+  con `QUIT`/`TERM` limpiando el temporal. `integration.test.mjs` arranca también
+  el traductor y parametriza el upstream; `viajes-grpc.test.mjs` usa `debug`
+  para observar la metadata del RPC (viajes no audita a nivel `info`);
+  `structure.test.mjs` admite la variante local `prefix-colors: red` sin
+  versionar el `package.json` raíz.
+- **Verificación:** `pnpm --dir gateway test` → **21/21** en verde (AC-101…
+  AC-114 cubiertos), `nginx -t` y `docker compose config` válidos, Compose con
+  un solo servicio y BD de desarrollo sin cambios.

@@ -11,9 +11,11 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const TEMPLATE = join(REPO_ROOT, 'gateway', 'nginx.conf.template');
+const GATEWAY_ROOT = join(REPO_ROOT, 'gateway');
+const TEMPLATE = join(GATEWAY_ROOT, 'nginx.conf.template');
 const NGINX_IMAGE = 'nginx:1.29-alpine';
-const VARIABLES = '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM}';
+const VARIABLES =
+  '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM} ${GATEWAY_UPSTREAM_HOST} ${GATEWAY_UPSTREAM_PORT}';
 const requireFrom = (servicio) => createRequire(join(REPO_ROOT, servicio, 'package.json'));
 
 const leerEnv = (servicio, nombre) => {
@@ -60,6 +62,8 @@ const esperar = async (url, timeoutMs = 30_000) => {
 const servicios = [];
 let gatewayProceso;
 let gatewayTemporal;
+let translatorProceso;
+let translatorPort;
 let gatewayPort;
 let authPort;
 let viajesPort;
@@ -113,6 +117,8 @@ const iniciarGateway = () => {
       PORT: String(gatewayPort),
       AUTH_UPSTREAM: `127.0.0.1:${authPort}`,
       VIAJES_UPSTREAM: `127.0.0.1:${viajesPort}`,
+      GATEWAY_UPSTREAM_HOST: '127.0.0.1',
+      GATEWAY_UPSTREAM_PORT: String(translatorPort),
     },
     encoding: 'utf8',
   });
@@ -151,12 +157,22 @@ const detenerGateway = async () => {
   return codigo;
 };
 
+const detenerTraductor = async () => {
+  if (translatorProceso === undefined || translatorProceso.exitCode !== null) return 0;
+  translatorProceso.kill('SIGTERM');
+  return await new Promise((resolver) => translatorProceso.once('exit', resolver));
+};
+
 before(async () => {
+  execFileSync('pnpm', ['--dir', GATEWAY_ROOT, 'run', 'build'], { encoding: 'utf8' });
+
   const cacheGrpc = await puertoLibre();
   const cacheHttp = await puertoLibre();
   authPort = await puertoLibre();
   const authGrpc = await puertoLibre();
   viajesPort = await puertoLibre();
+  const viajesGrpc = await puertoLibre();
+  translatorPort = await puertoLibre();
   gatewayPort = await puertoLibre();
 
   iniciar('cache-service', {
@@ -179,12 +195,28 @@ before(async () => {
 
   iniciar('api-viajes', {
     PORT: String(viajesPort),
+    GRPC_PORT: String(viajesGrpc),
     HOST: '0.0.0.0',
     LOG_LEVEL: 'info',
     AUTH_GRPC_ADDRESS: `127.0.0.1:${authGrpc}`,
     CACHE_GRPC_ADDRESS: `127.0.0.1:${cacheGrpc}`,
   });
   await esperar(`http://127.0.0.1:${viajesPort}/healthz`);
+
+  translatorProceso = spawn(process.execPath, ['dist/index.js'], {
+    cwd: GATEWAY_ROOT,
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(translatorPort),
+      AUTH_GRPC_ADDRESS: `127.0.0.1:${authGrpc}`,
+      VIAJES_GRPC_ADDRESS: `127.0.0.1:${viajesGrpc}`,
+      GRPC_TIMEOUT_MS: '5000',
+      LOG_LEVEL: 'silent',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await esperar(`http://127.0.0.1:${translatorPort}/healthz`);
 
   token = await firmarToken();
   iniciarGateway();
@@ -196,6 +228,7 @@ after(async () => {
   if (codigo !== 0) {
     console.error('El gateway terminó con', codigo, gatewayProceso?.traza().slice(-2000));
   }
+  await detenerTraductor();
   for (const item of servicios.reverse()) {
     if (item.proceso.exitCode === null) {
       item.proceso.kill('SIGTERM');

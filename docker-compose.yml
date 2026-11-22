@@ -11,7 +11,9 @@ services:
       PORT: '80'
       AUTH_UPSTREAM: '${AUTH_UPSTREAM:-host.docker.internal:3001}'
       VIAJES_UPSTREAM: '${VIAJES_UPSTREAM:-host.docker.internal:3002}'
-      NGINX_ENVSUBST_FILTER: '^(PORT|AUTH_UPSTREAM|VIAJES_UPSTREAM)$$'
+      GATEWAY_UPSTREAM_HOST: '${GATEWAY_UPSTREAM_HOST:-127.0.0.1}'
+      GATEWAY_UPSTREAM_PORT: '${GATEWAY_UPSTREAM_PORT:-3000}'
+      NGINX_ENVSUBST_FILTER: '^(PORT|AUTH_UPSTREAM|VIAJES_UPSTREAM|GATEWAY_UPSTREAM_HOST|GATEWAY_UPSTREAM_PORT)$$'
     volumes:
       - ./gateway/nginx.conf.template:/etc/nginx/templates/gateway.conf.template:ro
     extra_hosts:
