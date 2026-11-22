@@ -14,6 +14,12 @@ const TRIP_CATEGORY = z.enum(['MOTO', 'STANDARD', 'EXECUTIVE']);
 const TRIP_CURRENCY = z.enum(['USD', 'VES', 'USDT']);
 const TRIP_STATUS = z.enum(['REQUESTED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']);
 
+/** Métodos de pago del contrato 015 (enum `metodo_pago_enum`, Art. 4.4). */
+const PAYMENT_METHOD = z.enum(['PAGO_MOVIL', 'ZELLE', 'EFECTIVO', 'TARJETA', 'BINANCE_PAY']);
+
+/** Decimal exacto como cadena: hasta 4 decimales (NUMERIC, NFR-001). */
+const PAYMENT_RATE = z.string().regex(/^\d+(\.\d{1,4})?$/);
+
 /** Distancia en km: > 0, ≤ 500 y como máximo dos decimales (FR-012). */
 const DISTANCIA_KM = z
   .number()
@@ -158,6 +164,43 @@ export const actionSchemas = {
    */
   CANCEL_TRIP_BY_SYSTEM: z.strictObject({
     tripId: z.uuid(),
+    reason: z.string().max(200).optional(),
+  }),
+
+  /** Alta de pago en PENDIENTE (BO `Trips.Pago.crearPago`, spec 015). */
+  CREATE_PAYMENT: z
+    .strictObject({
+      tripId: z.uuid(),
+      method: PAYMENT_METHOD,
+      currency: TRIP_CURRENCY.optional(),
+      tasaCambio: PAYMENT_RATE.optional(),
+      referencia: z.string().min(1).max(60).optional(),
+    })
+    .refine((p) => p.method === 'EFECTIVO' || (p.referencia?.length ?? 0) > 0, {
+      message: 'REFERENCIA_REQUERIDA',
+    })
+    .refine((p) => p.currency !== 'VES' || p.tasaCambio !== undefined, {
+      message: 'TASA_CAMBIO_REQUERIDA',
+    }),
+
+  /** Pagos propios paginados (BO `Trips.Pago.listarMisPagos`). */
+  LIST_MY_PAYMENTS: z.strictObject({
+    page: z.number().int().min(1).max(1000).default(1),
+    pageSize: z.number().int().min(1).max(100).default(20),
+  }),
+
+  /** Detalle de un pago propio (BO `Trips.Pago.obtenerPago`). */
+  GET_PAYMENT: z.strictObject({ paymentId: z.uuid() }),
+
+  /** Cierre atómico a APROBADO (BO `Trips.Pago.confirmarPago`). */
+  CONFIRM_PAYMENT: z.strictObject({ paymentId: z.uuid() }),
+
+  /**
+   * Cierre a RECHAZADO (BO `Trips.Pago.rechazarPago`). `reason` se ecoa en la
+   * respuesta: no existe columna en `pago_viaje` y nunca llega al SQL.
+   */
+  REJECT_PAYMENT: z.strictObject({
+    paymentId: z.uuid(),
     reason: z.string().max(200).optional(),
   }),
 } as const;

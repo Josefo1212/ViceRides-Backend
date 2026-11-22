@@ -478,3 +478,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Prueba primero:** `api-viajes/test/unit/estados-pago.test.ts` (nuevo) falló con `Cannot find module` al no existir el módulo; tras crearlo, **7/7** pruebas pasan.
 - **Código:** `api-viajes/src/bo/Trips/estados-pago.ts` declara `ESTADOS_PAGO`, `TRANSICIONES_PAGO`, `puedeTransitar` y `ESTADO_PAGO_DW`. `PENDIENTE → APROBADO|RECHAZADO`; ambos terminales (sin reembolsos), el reintento tras `RECHAZADO` es una fila nueva (FR-003), y el mapeo DW es `PENDING|APPROVED|REJECTED` (AC-019). Módulo puro e inmutable.
 - **Verificación:** 198/198 pruebas unitarias y `format`/`lint`/`typecheck` limpios en `api-viajes`. Siguiente tarea: T-022 (esquemas Zod de las cinco actions).
+
+## 2026-11-22 — T-022: esquemas Zod de las cinco actions de pago
+
+- **Prueba primero:** `test/unit/actions.test.ts` (ampliado) falló en 8 pruebas: las 5 actions nuevas no estaban registradas en `schemaFor`.
+- **Código:** `src/dtos/actions.ts` registra `CREATE_PAYMENT` (uuid, method enum, currency opcional, `tasaCambio` decimal como cadena, `referencia` 1…60, `refine` de referencia salvo `EFECTIVO` y de tasa para `VES`), `LIST_MY_PAYMENTS` (defaults 1/20, topes 1000/100), `GET_PAYMENT`, `CONFIRM_PAYMENT` y `REJECT_PAYMENT` (`reason?` ≤ 200), todos `z.strictObject`. `ErrorCode`/`problem.ts` intactos: los tokens `REFERENCIA_REQUERIDA` y `TASA_CAMBIO_REQUERIDA` viajan como mensajes Zod.
+- **Verificación:** 206/206 pruebas unitarias y `format`/`lint`/`typecheck` limpios. Siguiente tarea: T-023 (cabecera `Idempotency-Key` en el pipeline HTTP).

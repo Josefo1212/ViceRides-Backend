@@ -306,3 +306,129 @@ describe('dtos/actions — ciclo de viaje (014)', () => {
     expect(schema?.safeParse({ tripId: TRIP_ID, extra: 1 }).success).toBe(false);
   });
 });
+
+const PAYMENT_ID = '55555555-5555-4555-8555-555555555555';
+const PAGO_VALIDO = {
+  tripId: TRIP_ID,
+  method: 'TARJETA',
+  referencia: 'REF-2026-001',
+};
+
+describe('dtos/actions — pagos (015)', () => {
+  const NUEVAS = [
+    'CREATE_PAYMENT',
+    'LIST_MY_PAYMENTS',
+    'GET_PAYMENT',
+    'CONFIRM_PAYMENT',
+    'REJECT_PAYMENT',
+  ] as const;
+
+  it('FR-007: el registro cubre las 5 actions de pago', () => {
+    for (const action of NUEVAS) {
+      expect(Object.keys(actionSchemas), action).toContain(action);
+      expect(schemaFor(action), action).toBeDefined();
+    }
+    const nombre: ActionName = 'CREATE_PAYMENT';
+    expect(actionSchemas[nombre]).toBeDefined();
+  });
+
+  it('AC-007: CREATE_PAYMENT acepta los cinco métodos y referencia opcional solo en EFECTIVO', () => {
+    const schema = schemaFor('CREATE_PAYMENT');
+    for (const method of ['PAGO_MOVIL', 'ZELLE', 'EFECTIVO', 'TARJETA', 'BINANCE_PAY']) {
+      expect(schema?.safeParse({ ...PAGO_VALIDO, method }).success, method).toBe(true);
+    }
+    expect(schema?.safeParse({ tripId: TRIP_ID, method: 'EFECTIVO' }).success).toBe(true);
+    expect(schema?.safeParse({ ...PAGO_VALIDO, currency: 'USD' }).success).toBe(true);
+    expect(
+      schema?.safeParse({ ...PAGO_VALIDO, currency: 'VES', tasaCambio: '36.50' }).success,
+    ).toBe(true);
+  });
+
+  it('AC-007/AC-008: CREATE_PAYMENT rechaza ids, enums y campos extra', () => {
+    const schema = schemaFor('CREATE_PAYMENT');
+    expect(schema?.safeParse({ ...PAGO_VALIDO, tripId: 'no-uuid' }).success).toBe(false);
+    expect(schema?.safeParse({ ...PAGO_VALIDO, tripId: undefined }).success).toBe(false);
+    expect(schema?.safeParse({ ...PAGO_VALIDO, method: 'PAYPAL' }).success).toBe(false);
+    expect(schema?.safeParse({ ...PAGO_VALIDO, currency: 'EUR' }).success).toBe(false);
+    expect(schema?.safeParse({ ...PAGO_VALIDO, pasajeroUsuarioId: TRIP_ID }).success).toBe(false);
+    expect(schema?.safeParse({ ...PAGO_VALIDO, montoPagado: '10.00' }).success).toBe(false);
+    expect(schema?.safeParse({ ...PAGO_VALIDO, extra: 1 }).success).toBe(false);
+  });
+
+  it('AC-008: CREATE_PAYMENT exige referencia salvo en EFECTIVO', () => {
+    const schema = schemaFor('CREATE_PAYMENT');
+    const sinReferencia = schema?.safeParse({ tripId: TRIP_ID, method: 'TARJETA' });
+    expect(sinReferencia?.success).toBe(false);
+    expect(sinReferencia?.error?.issues[0]?.message).toBe('REFERENCIA_REQUERIDA');
+    expect(schema?.safeParse({ tripId: TRIP_ID, method: 'TARJETA', referencia: '' }).success).toBe(
+      false,
+    );
+    expect(
+      schema?.safeParse({ tripId: TRIP_ID, method: 'TARJETA', referencia: 'x'.repeat(61) }).success,
+    ).toBe(false);
+    expect(schema?.safeParse({ tripId: TRIP_ID, method: 'EFECTIVO', referencia: '' }).success).toBe(
+      false,
+    );
+  });
+
+  it('AC-008: CREATE_PAYMENT exige tasaCambio decimal como cadena solo para VES', () => {
+    const schema = schemaFor('CREATE_PAYMENT');
+    const sinTasa = schema?.safeParse({ ...PAGO_VALIDO, currency: 'VES' });
+    expect(sinTasa?.success).toBe(false);
+    expect(sinTasa?.error?.issues[0]?.message).toBe('TASA_CAMBIO_REQUERIDA');
+    for (const tasaCambio of ['0', '36.5', '36.5000']) {
+      expect(
+        schema?.safeParse({ ...PAGO_VALIDO, currency: 'VES', tasaCambio }).success,
+        tasaCambio,
+      ).toBe(true);
+    }
+    for (const tasaCambio of ['-1', '1.23456', 'abc', '', 36.5]) {
+      expect(
+        schema?.safeParse({ ...PAGO_VALIDO, currency: 'VES', tasaCambio }).success,
+        String(tasaCambio),
+      ).toBe(false);
+    }
+  });
+
+  it('AC-007: LIST_MY_PAYMENTS pagina con defaults 1/20 y topes 1000/100', () => {
+    const schema = schemaFor('LIST_MY_PAYMENTS');
+    expect(schema?.safeParse({}).success).toBe(true);
+    expect(schema?.safeParse({}).data).toEqual({ page: 1, pageSize: 20 });
+    expect(schema?.safeParse({ page: 1000, pageSize: 100 }).success).toBe(true);
+    expect(schema?.safeParse({ page: 1001 }).success).toBe(false);
+    expect(schema?.safeParse({ pageSize: 101 }).success).toBe(false);
+    expect(schema?.safeParse({ page: 0, pageSize: 0 }).success).toBe(false);
+    expect(schema?.safeParse({ page: 1.5 }).success).toBe(false);
+    expect(schema?.safeParse({ pasajeroUsuarioId: TRIP_ID }).success).toBe(false);
+    expect(schema?.safeParse({ extra: 1 }).success).toBe(false);
+  });
+
+  it('AC-008: GET_PAYMENT y CONFIRM_PAYMENT exigen solo paymentId uuid', () => {
+    for (const action of ['GET_PAYMENT', 'CONFIRM_PAYMENT']) {
+      expect(schemaFor(action)?.safeParse({ paymentId: PAYMENT_ID }).success, action).toBe(true);
+      expect(schemaFor(action)?.safeParse({ paymentId: 'no-uuid' }).success, action).toBe(false);
+      expect(schemaFor(action)?.safeParse({}).success, action).toBe(false);
+      expect(
+        schemaFor(action)?.safeParse({ paymentId: PAYMENT_ID, reason: 'x' }).success,
+        action,
+      ).toBe(false);
+      expect(
+        schemaFor(action)?.safeParse({ paymentId: PAYMENT_ID, extra: 1 }).success,
+        action,
+      ).toBe(false);
+    }
+  });
+
+  it('AC-012: REJECT_PAYMENT admite reason opcional de hasta 200 caracteres', () => {
+    const schema = schemaFor('REJECT_PAYMENT');
+    expect(schema?.safeParse({ paymentId: PAYMENT_ID }).success).toBe(true);
+    expect(schema?.safeParse({ paymentId: PAYMENT_ID, reason: 'x'.repeat(200) }).success).toBe(
+      true,
+    );
+    expect(schema?.safeParse({ paymentId: PAYMENT_ID, reason: 'x'.repeat(201) }).success).toBe(
+      false,
+    );
+    expect(schema?.safeParse({ paymentId: 'no-uuid', reason: 'x' }).success).toBe(false);
+    expect(schema?.safeParse({ paymentId: PAYMENT_ID, extra: 1 }).success).toBe(false);
+  });
+});
