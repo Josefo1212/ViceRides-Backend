@@ -134,6 +134,32 @@ export const actionSchemas = {
 
   /** Cancelación por el pasajero (BO `Trips.Viaje.cancelarViaje`). */
   CANCEL_TRIP: z.strictObject({ tripId: z.uuid() }),
+
+  /** Viajes asignados al conductor del JWT (BO `Trips.Viaje.listarViajesConductor`). */
+  LIST_MY_DRIVER_TRIPS: z.strictObject({
+    estado: TRIP_STATUS.optional(),
+    page: z.int().min(1).max(1000).default(1),
+    pageSize: z.int().min(1).max(100).default(20),
+  }),
+
+  /** Inicia un viaje SOLICITADO asignado al conductor (BO `Trips.Viaje.iniciarViaje`). */
+  START_TRIP: z.strictObject({ tripId: z.uuid() }),
+
+  /** Finaliza un viaje EN_CURSO asignado al conductor (BO `Trips.Viaje.finalizarViaje`). */
+  END_TRIP: z.strictObject({ tripId: z.uuid() }),
+
+  /** Cancelación por el conductor (BO `Trips.Viaje.cancelarPorConductor`). */
+  CANCEL_TRIP_BY_DRIVER: z.strictObject({ tripId: z.uuid() }),
+
+  /**
+   * Cancelación por operación (BO `Trips.Viaje.cancelarPorSistema`). `reason` es
+   * solo informativo del evento WS: no existe columna en `viaje` y nunca viaja
+   * al SQL (Art. 2.4, contrato `014`).
+   */
+  CANCEL_TRIP_BY_SYSTEM: z.strictObject({
+    tripId: z.uuid(),
+    reason: z.string().max(200).optional(),
+  }),
 } as const;
 
 export type ActionName = keyof typeof actionSchemas;

@@ -248,4 +248,61 @@ describe('dtos/actions — viaje (013)', () => {
       expect(schemaFor(action)?.safeParse({}).success).toBe(false);
     }
   });
+
+  it('AC-012: REQUEST_TRIP rechaza un conductorId inyectado (auto-dispatch)', () => {
+    expect(
+      schemaFor('REQUEST_TRIP')?.safeParse({
+        ...SOLICITUD_VALIDA,
+        conductorId: UUID_CONDUCTOR,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('dtos/actions — ciclo de viaje (014)', () => {
+  const NUEVAS = [
+    'LIST_MY_DRIVER_TRIPS',
+    'START_TRIP',
+    'END_TRIP',
+    'CANCEL_TRIP_BY_DRIVER',
+    'CANCEL_TRIP_BY_SYSTEM',
+  ] as const;
+
+  it('FR-014: el registro cubre las 5 actions nuevas', () => {
+    for (const action of NUEVAS) {
+      expect(Object.keys(actionSchemas), action).toContain(action);
+      expect(schemaFor(action), action).toBeDefined();
+    }
+  });
+
+  it('AC-012: LIST_MY_DRIVER_TRIPS valida estado en inglés, page y pageSize', () => {
+    const schema = schemaFor('LIST_MY_DRIVER_TRIPS');
+    expect(schema?.safeParse({}).success).toBe(true);
+    expect(schema?.safeParse({}).data).toEqual({ page: 1, pageSize: 20 });
+    expect(schema?.safeParse({ estado: 'IN_PROGRESS', page: 1000, pageSize: 100 }).success).toBe(
+      true,
+    );
+    expect(schema?.safeParse({ estado: 'EN_CURSO' }).success).toBe(false);
+    expect(schema?.safeParse({ page: 1001 }).success).toBe(false);
+    expect(schema?.safeParse({ pageSize: 101 }).success).toBe(false);
+    expect(schema?.safeParse({ conductorId: UUID_CONDUCTOR }).success).toBe(false);
+  });
+
+  it('AC-012: START_TRIP, END_TRIP y CANCEL_TRIP_BY_DRIVER exigen solo tripId uuid', () => {
+    for (const action of ['START_TRIP', 'END_TRIP', 'CANCEL_TRIP_BY_DRIVER']) {
+      expect(schemaFor(action)?.safeParse({ tripId: TRIP_ID }).success).toBe(true);
+      expect(schemaFor(action)?.safeParse({ tripId: 'no-uuid' }).success).toBe(false);
+      expect(schemaFor(action)?.safeParse({}).success).toBe(false);
+      expect(schemaFor(action)?.safeParse({ tripId: TRIP_ID, reason: 'x' }).success).toBe(false);
+    }
+  });
+
+  it('AC-012: CANCEL_TRIP_BY_SYSTEM admite reason opcional de hasta 200 caracteres', () => {
+    const schema = schemaFor('CANCEL_TRIP_BY_SYSTEM');
+    expect(schema?.safeParse({ tripId: TRIP_ID }).success).toBe(true);
+    expect(schema?.safeParse({ tripId: TRIP_ID, reason: 'x'.repeat(200) }).success).toBe(true);
+    expect(schema?.safeParse({ tripId: TRIP_ID, reason: 'x'.repeat(201) }).success).toBe(false);
+    expect(schema?.safeParse({ tripId: 'no-uuid', reason: 'x' }).success).toBe(false);
+    expect(schema?.safeParse({ tripId: TRIP_ID, extra: 1 }).success).toBe(false);
+  });
 });
