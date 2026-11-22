@@ -1,0 +1,32 @@
+services:
+  gateway:
+    image: nginx:1.29-alpine
+    entrypoint:
+      - /bin/sh
+      - -c
+      - "rm -f /etc/nginx/conf.d/default.conf && exec /docker-entrypoint.sh nginx -g 'daemon off;'"
+    ports:
+      - '${GATEWAY_PORT:-8080}:80'
+    environment:
+      PORT: '80'
+      AUTH_UPSTREAM: '${AUTH_UPSTREAM:-host.docker.internal:3001}'
+      VIAJES_UPSTREAM: '${VIAJES_UPSTREAM:-host.docker.internal:3002}'
+      NGINX_ENVSUBST_FILTER: '^(PORT|AUTH_UPSTREAM|VIAJES_UPSTREAM)$$'
+    volumes:
+      - ./gateway/nginx.conf.template:/etc/nginx/templates/gateway.conf.template:ro
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    networks:
+      - superapp_net
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1/healthz || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+    stop_grace_period: 10s
+
+networks:
+  superapp_net:
+    name: superapp_net

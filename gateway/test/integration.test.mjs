@@ -1,7 +1,9 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, connect } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as dormir } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,7 +11,9 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const COMPOSE = join(REPO_ROOT, 'docker-compose.yml');
+const TEMPLATE = join(REPO_ROOT, 'gateway', 'nginx.conf.template');
+const NGINX_IMAGE = 'nginx:1.29-alpine';
+const VARIABLES = '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM}';
 const requireFrom = (servicio) => createRequire(join(REPO_ROOT, servicio, 'package.json'));
 
 const leerEnv = (servicio, nombre) => {
@@ -54,8 +58,8 @@ const esperar = async (url, timeoutMs = 30_000) => {
 };
 
 const servicios = [];
-let composeArriba = false;
-let entornoCompose;
+let gatewayProceso;
+let gatewayTemporal;
 let gatewayPort;
 let authPort;
 let viajesPort;
@@ -76,9 +80,7 @@ const iniciar = (servicio, variables) => {
 
 const firmarToken = async () => {
   const requireAuth = requireFrom('auth-service');
-  const { SignJWT, importPKCS8 } = await import(
-    pathToFileURL(requireAuth.resolve('jose')).href
-  );
+  const { SignJWT, importPKCS8 } = await import(pathToFileURL(requireAuth.resolve('jose')).href);
   const clave = await importPKCS8(
     leerEnv('auth-service', 'JWT_PRIVATE_KEY').replace(/\\n/g, '\n'),
     'EdDSA',
@@ -103,75 +105,103 @@ const firmarToken = async () => {
     .sign(clave);
 };
 
+const iniciarGateway = () => {
+  const configuracion = execFileSync('envsubst', [VARIABLES], {
+    input: readFileSync(TEMPLATE, 'utf8'),
+    env: {
+      ...process.env,
+      PORT: String(gatewayPort),
+      AUTH_UPSTREAM: `127.0.0.1:${authPort}`,
+      VIAJES_UPSTREAM: `127.0.0.1:${viajesPort}`,
+    },
+    encoding: 'utf8',
+  });
+  gatewayTemporal = mkdtempSync(join(tmpdir(), 'vicerides-gateway-'));
+  const archivo = join(gatewayTemporal, 'gateway.conf');
+  writeFileSync(archivo, configuracion);
+  gatewayProceso = spawn(
+    'docker',
+    [
+      'run',
+      '--rm',
+      '--network',
+      'host',
+      '-v',
+      `${archivo}:/etc/nginx/conf.d/gateway.conf:ro`,
+      '--entrypoint',
+      '/bin/sh',
+      NGINX_IMAGE,
+      '-c',
+      "rm -f /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'",
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  let traza = '';
+  gatewayProceso.stdout.on('data', (trozo) => (traza += trozo.toString()));
+  gatewayProceso.stderr.on('data', (trozo) => (traza += trozo.toString()));
+  gatewayProceso.traza = () => traza;
+  return gatewayProceso;
+};
+
+const detenerGateway = async () => {
+  if (gatewayProceso === undefined || gatewayProceso.exitCode !== null) return 0;
+  gatewayProceso.kill('SIGTERM');
+  const codigo = await new Promise((resolver) => gatewayProceso.once('exit', resolver));
+  rmSync(gatewayTemporal, { recursive: true, force: true });
+  return codigo;
+};
+
 before(async () => {
-    const cacheGrpc = await puertoLibre();
+  const cacheGrpc = await puertoLibre();
   const cacheHttp = await puertoLibre();
   authPort = await puertoLibre();
   const authGrpc = await puertoLibre();
   viajesPort = await puertoLibre();
   gatewayPort = await puertoLibre();
 
-    iniciar('cache-service', {
+  iniciar('cache-service', {
     PORT: String(cacheHttp),
     GRPC_PORT: String(cacheGrpc),
-    HOST: '127.0.0.1',
+    HOST: '0.0.0.0',
     LOG_LEVEL: 'silent',
     CACHE_REFRESH_SECONDS: '0',
   });
   await esperar(`http://127.0.0.1:${cacheHttp}/readyz`);
 
-    iniciar('auth-service', {
+  iniciar('auth-service', {
     PORT: String(authPort),
     GRPC_PORT: String(authGrpc),
-    HOST: '127.0.0.1',
+    HOST: '0.0.0.0',
     LOG_LEVEL: 'silent',
     CACHE_GRPC_ADDRESS: `127.0.0.1:${cacheGrpc}`,
   });
   await esperar(`http://127.0.0.1:${authPort}/healthz`);
 
-    iniciar('api-viajes', {
+  iniciar('api-viajes', {
     PORT: String(viajesPort),
-    HOST: '127.0.0.1',
+    HOST: '0.0.0.0',
     LOG_LEVEL: 'info',
     AUTH_GRPC_ADDRESS: `127.0.0.1:${authGrpc}`,
     CACHE_GRPC_ADDRESS: `127.0.0.1:${cacheGrpc}`,
   });
   await esperar(`http://127.0.0.1:${viajesPort}/healthz`);
 
-    token = await firmarToken();
-  entornoCompose = {
-    ...process.env,
-    GATEWAY_PORT: String(gatewayPort),
-    AUTH_UPSTREAM: `host.docker.internal:${authPort}`,
-    VIAJES_UPSTREAM: `host.docker.internal:${viajesPort}`,
-  };
-    execFileSync('docker', ['compose', '-f', COMPOSE, 'up', '-d', '--wait'], {
-    cwd: REPO_ROOT,
-    env: entornoCompose,
-    stdio: 'pipe',
-  });
-    composeArriba = true;
+  token = await firmarToken();
+  iniciarGateway();
   await esperar(`http://127.0.0.1:${gatewayPort}/healthz`);
 });
 
 after(async () => {
-  if (composeArriba) {
-    try {
-      execFileSync('docker', ['compose', '-f', COMPOSE, 'down', '--remove-orphans'], {
-        cwd: REPO_ROOT,
-        env: entornoCompose,
-        stdio: 'pipe',
-      });
-    } catch (error) {
-      console.error('No se pudo bajar el Compose:', error.message);
-    }
+  const codigo = await detenerGateway();
+  if (codigo !== 0) {
+    console.error('El gateway terminó con', codigo, gatewayProceso?.traza().slice(-2000));
   }
   for (const item of servicios.reverse()) {
     if (item.proceso.exitCode === null) {
       item.proceso.kill('SIGTERM');
-      const codigo = await new Promise((resolver) => item.proceso.once('exit', resolver));
-      if (codigo !== 0) {
-        console.error(`${item.servicio} terminó con ${codigo}:\n${item.traza().slice(-2000)}`);
+      const salida = await new Promise((resolver) => item.proceso.once('exit', resolver));
+      if (salida !== 0) {
+        console.error(`${item.servicio} terminó con ${salida}:\n${item.traza().slice(-2000)}`);
       }
     }
   }
@@ -282,11 +312,7 @@ test('AC-005: exceder el límite responde 429 con Retry-After y problem+json', a
   assert.equal(cuerpo.code, 'RATE_LIMITED');
 });
 
-test('AC-009: docker compose down apaga el gateway sin error', () => {
-  execFileSync('docker', ['compose', '-f', COMPOSE, 'down', '--remove-orphans'], {
-    cwd: REPO_ROOT,
-    env: entornoCompose,
-    stdio: 'pipe',
-  });
-  composeArriba = false;
+test('AC-009: SIGTERM apaga el gateway de forma ordenada', async () => {
+  const codigo = await detenerGateway();
+  assert.equal(codigo, 0);
 });

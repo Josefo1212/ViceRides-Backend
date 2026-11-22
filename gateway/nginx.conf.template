@@ -1,0 +1,91 @@
+map $http_upgrade $vr_connection {
+    default upgrade;
+    ''      close;
+}
+
+map $http_x_request_id $vr_request_id {
+    default                  $http_x_request_id;
+    ''                       $request_id;
+    ~[^A-Za-z0-9._-]         $request_id;
+}
+
+limit_req_zone $binary_remote_addr zone=vr_auth:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=vr_general:10m rate=100r/m;
+limit_req_status 429;
+
+log_format vr_json escape=json
+  '{"time":"$time_iso8601","request_id":"$vr_request_id","method":"$request_method",'
+  '"uri":"$request_uri","status":$status,"request_time":$request_time,'
+  '"remote_addr":"$remote_addr","upstream_addr":"$upstream_addr"}';
+
+upstream auth_upstream {
+    server ${AUTH_UPSTREAM};
+}
+
+upstream viajes_upstream {
+    server ${VIAJES_UPSTREAM};
+}
+
+server {
+    listen ${PORT};
+    server_name _;
+
+    access_log /dev/stdout vr_json;
+    error_log /dev/stderr warn;
+
+    add_header X-Request-ID $vr_request_id always;
+
+    error_page 429 = @rate_limited;
+
+    location @rate_limited {
+        default_type application/problem+json;
+        add_header Retry-After 60 always;
+        add_header X-Request-ID $vr_request_id always;
+        return 429 '{"type":"about:blank","title":"Too Many Requests","status":429,"code":"RATE_LIMITED","detail":"Demasiadas solicitudes desde esta IP","instance":"$vr_request_id"}';
+    }
+
+    location = /healthz {
+        access_log off;
+        default_type application/json;
+        return 200 '{"status":"ok"}';
+    }
+
+    location = / {
+        default_type application/problem+json;
+        return 503 '{"type":"about:blank","title":"Service Unavailable","status":503,"code":"SERVICE_UNAVAILABLE","detail":"El frontend aún no está disponible","instance":"$vr_request_id"}';
+    }
+
+    location /api/delivery/ {
+        default_type application/problem+json;
+        return 503 '{"type":"about:blank","title":"Service Unavailable","status":503,"code":"SERVICE_UNAVAILABLE","detail":"api-delivery estará disponible en una fase posterior","instance":"$vr_request_id"}';
+    }
+
+    location /api/auth/ {
+        limit_req zone=vr_auth burst=20 nodelay;
+        proxy_pass http://auth_upstream/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $vr_request_id;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+
+    location /api/viajes/ {
+        limit_req zone=vr_general burst=200 nodelay;
+        proxy_pass http://viajes_upstream/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $vr_request_id;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $vr_connection;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}

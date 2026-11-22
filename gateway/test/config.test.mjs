@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,7 +82,7 @@ test('AC-001: la configuración renderizada pasa nginx -t', () => {
     writeFileSync(snippet, renderizar());
     writeFileSync(principal, 'events {}\nhttp { include /etc/nginx/snippets/gateway.conf; }\n');
 
-    const salida = execFileSync(
+    const resultado = spawnSync(
       'docker',
       [
         'run',
@@ -97,8 +97,10 @@ test('AC-001: la configuración renderizada pasa nginx -t', () => {
         '-c',
         '/etc/nginx/nginx.conf',
       ],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+      { encoding: 'utf8' },
     );
+    const salida = [resultado.stdout, resultado.stderr].join('');
+    assert.equal(resultado.status, 0, salida);
     assert.match(salida, /syntax is ok/);
     assert.match(salida, /test is successful/);
   } finally {
