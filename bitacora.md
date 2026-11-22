@@ -417,3 +417,7 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 
 - **`api-viajes/specs/014-ciclo-viaje-ws/tasks.md` creado** (gitignored): 18 tareas en 5 fases (A contrato/SQL/DTOs, B BO y eventos, C WS, D RBAC e integración, E documentación y cierre), checkboxes **sin marcar**, una tarea = un commit y prueba primero. **Compuerta de Tasks pendiente de aprobación**: aún no se escribe código de producción ni se instala `@fastify/websocket` (`agent.md` §2).
 - **Orden:** T-001 `ciudadId` en `auth-service` → T-002 `proto:sync` → T-003 SQL 25 sentencias / T-004 DTOs / T-005 escrituras propias → T-006 bus de eventos → T-007 auto-dispatch → T-008 listado del conductor → T-009 inicio/fin → T-010 cancelaciones → T-011 plugin WS → T-012 ruta WS → T-013 DML `010` → T-014 SQL real → T-015 ciclo completo con WS → T-016 recarga RBAC → T-017 docs/humo → T-018 cierre. Definition of Done cubre AC-001…AC-022.
+
+## 2026-11-21 — Compuerta de Tasks de `014-ciclo-viaje-ws` aprobada
+
+- El responsable aprobó `tasks.md` sin cambios. Se inicia la implementación por **T-001**, con prueba primero y un commit por tarea; los checkboxes se marcan solo al completar cada tarea. Compuertas de Spec, Plan y Tasks completadas (`agent.md` §2).
