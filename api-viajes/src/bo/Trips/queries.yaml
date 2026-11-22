@@ -1,8 +1,9 @@
 # Catálogo de sentencias SQL parametrizadas del subsistema Trips.
 #
-# Agrupa las consultas de la tabla `zona` (spec 011). `zona` es propiedad de
-# api-viajes; `ciudad` y `entidad_federal` son de auth-service y aquí solo se
-# LEEN (Art. 1.3): ninguna sentencia escribe en ellas.
+# Agrupa las consultas de `zona` (spec 011) y `viaje` (spec 013). Ambas son
+# propiedad de api-viajes; `ciudad` y `entidad_federal` son de auth-service y
+# aquí solo se LEEN (Art. 1.3): ninguna sentencia escribe en ellas. `usuario`
+# solo se referencia por FK desde el JWT; nunca se lee ni se escribe.
 #
 # Formato:
 #   NOMBRE_DE_QUERY:
@@ -94,4 +95,99 @@ ActualizarZonaActivo:
     UPDATE zona
     SET activo = $1, updated_at = now()
     WHERE id = $2
+    RETURNING id
+
+ContarSolicitudesPorZona:
+  description: 'Viajes SOLICITADO en la zona de origen (banda de demanda, 013)'
+  params: [zonaId]
+  sql: >-
+    SELECT count(*)::int AS total
+    FROM viaje
+    WHERE origen_zona_id = $1 AND estado = 'SOLICITADO'
+
+ExisteViajeActivoPasajero:
+  description: 'Viaje SOLICITADO/EN_CURSO del pasajero del JWT (unicidad, 013)'
+  params: [pasajeroUsuarioId]
+  sql: >-
+    SELECT id
+    FROM viaje
+    WHERE pasajero_usuario_id = $1
+      AND estado IN ('SOLICITADO', 'EN_CURSO')
+    LIMIT 1
+
+InsertarViaje:
+  description: 'Alta de la solicitud; estado/fecha por defecto, campos de pago y calificación NULL'
+  params: [pasajeroUsuarioId, origenZonaId, destinoZonaId, categoria, moneda, distanciaKm, tarifaBase, multiplicadorDemanda, montoTotal]
+  sql: >-
+    INSERT INTO viaje (
+      pasajero_usuario_id, origen_zona_id, destino_zona_id,
+      categoria_viaje, moneda, distancia_km,
+      tarifa_base, multiplicador_demanda, monto_total
+    )
+    VALUES (
+      $1, $2, $3,
+      $4::categoria_viaje_enum, $5::moneda_enum, $6::numeric,
+      $7::numeric, $8::numeric, $9::numeric
+    )
+    RETURNING id, fecha_solicitud
+
+ObtenerViajePorId:
+  description: 'Viaje propio con los nombres de las zonas (propiedad en el WHERE)'
+  params: [viajeId, pasajeroUsuarioId]
+  sql: >-
+    SELECT v.id, v.pasajero_usuario_id, v.conductor_id,
+           v.origen_zona_id, zo.nombre AS origen_zona,
+           v.destino_zona_id, zd.nombre AS destino_zona,
+           v.categoria_viaje, v.moneda, v.distancia_km,
+           v.tarifa_base, v.multiplicador_demanda, v.monto_total,
+           v.estado, v.cancelado_por, v.calificacion_viaje,
+           v.fecha_solicitud, v.fecha_asignacion, v.fecha_inicio,
+           v.fecha_fin, v.fecha_cancelacion, v.updated_at
+    FROM viaje v
+    JOIN zona zo ON zo.id = v.origen_zona_id
+    JOIN zona zd ON zd.id = v.destino_zona_id
+    WHERE v.id = $1 AND v.pasajero_usuario_id = $2
+    LIMIT 1
+
+ListarViajesPasajero:
+  description: 'Viajes del pasajero del JWT con filtro de estado opcional y paginado'
+  params: [pasajeroUsuarioId, estado, limite, desplazamiento]
+  sql: >-
+    SELECT v.id, v.pasajero_usuario_id, v.conductor_id,
+           v.origen_zona_id, zo.nombre AS origen_zona,
+           v.destino_zona_id, zd.nombre AS destino_zona,
+           v.categoria_viaje, v.moneda, v.distancia_km,
+           v.tarifa_base, v.multiplicador_demanda, v.monto_total,
+           v.estado, v.cancelado_por, v.calificacion_viaje,
+           v.fecha_solicitud, v.fecha_asignacion, v.fecha_inicio,
+           v.fecha_fin, v.fecha_cancelacion, v.updated_at
+    FROM viaje v
+    JOIN zona zo ON zo.id = v.origen_zona_id
+    JOIN zona zd ON zd.id = v.destino_zona_id
+    WHERE v.pasajero_usuario_id = $1
+      AND ($2::estado_viaje_enum IS NULL OR v.estado = $2)
+    ORDER BY v.fecha_solicitud DESC, v.id
+    LIMIT $3 OFFSET $4
+
+ContarViajesPasajero:
+  description: 'Total de viajes del pasajero con los mismos filtros (paginación)'
+  params: [pasajeroUsuarioId, estado]
+  sql: >-
+    SELECT count(*)::int AS total
+    FROM viaje v
+    WHERE v.pasajero_usuario_id = $1
+      AND ($2::estado_viaje_enum IS NULL OR v.estado = $2)
+
+ActualizarViajeCancelado:
+  description: 'Cancela un viaje SOLICITADO del pasajero; baja lógica y marca de agua'
+  params: [viajeId, pasajeroUsuarioId, motivo]
+  sql: >-
+    UPDATE viaje
+    SET estado = 'CANCELADO',
+        cancelado_por = $3::cancelado_por_enum,
+        fecha_cancelacion = now(),
+        updated_at = now()
+    WHERE id = $1
+      AND pasajero_usuario_id = $2
+      AND estado = 'SOLICITADO'
     RETURNING id

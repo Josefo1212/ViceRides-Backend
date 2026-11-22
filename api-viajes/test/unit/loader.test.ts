@@ -98,7 +98,7 @@ describe('bo/Fleet/loader', () => {
 });
 
 describe('bo/Trips/queries.yaml', () => {
-  it('FR-003: es válido y contiene las 8 consultas de zona', () => {
+  it('FR-002: es válido y contiene las 15 consultas de Trips (011 + 013)', () => {
     const catalog = loadQueryCatalog(TRIPS_QUERIES);
     expect(Object.keys(catalog)).toEqual(
       expect.arrayContaining([
@@ -110,8 +110,24 @@ describe('bo/Trips/queries.yaml', () => {
         'InsertarZona',
         'ActualizarZona',
         'ActualizarZonaActivo',
+        'ContarSolicitudesPorZona',
+        'ExisteViajeActivoPasajero',
+        'InsertarViaje',
+        'ObtenerViajePorId',
+        'ListarViajesPasajero',
+        'ContarViajesPasajero',
+        'ActualizarViajeCancelado',
       ]),
     );
+    expect(Object.keys(catalog)).toHaveLength(15);
+  });
+
+  it('FR-002: los filtros opcionales usan casts de enum y la cancelación avanza updated_at', () => {
+    const catalog = loadQueryCatalog(TRIPS_QUERIES);
+    expect(catalog.ListarViajesPasajero?.sql).toContain('$2::estado_viaje_enum IS NULL');
+    expect(catalog.ContarViajesPasajero?.params).toEqual(['pasajeroUsuarioId', 'estado']);
+    expect(catalog.ActualizarViajeCancelado?.sql).toContain('updated_at = now()');
+    expect(catalog.ActualizarViajeCancelado?.sql).toContain("estado = 'SOLICITADO'");
   });
 });
 
