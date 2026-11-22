@@ -705,3 +705,10 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - El usuario autorizó expresamente **enmendar la arquitectura y reabrir la Fase 0**. Se abrió `gateway/specs/001-gateway-http-grpc/spec.md` en estado **ABIERTA**, pendiente de aprobación de Spec. Todavía no se han modificado `constitucion.md`, `agent.md`, código ni infraestructura.
 - Decisiones fijadas por el usuario para la nueva Spec: (1) conservar `POST /api/<servicio>/execute` con `{action, params}` y mapearlo a un RPC `Execute` por servicio; (2) el gateway no valida JWT/RBAC, solo propaga `authorization` y `x-request-id` en metadata gRPC; (3) WebSocket se proxya por HTTP/1.1 a `api-viajes`, sin traducción gRPC; (4) se sustituye Nginx por el gateway de aplicación Node/TypeScript como borde HTTP.
 - Próxima compuerta: aprobación de la Spec → Plan → Tasks. Rige prueba primero por `AC-xxx` y un commit por tarea.
+
+## 2026-11-22 — Corrección de arquitectura: Nginx se mantiene como borde
+
+- El usuario aclaró que **Nginx no se sustituye**: sigue siendo el punto de entrada HTTP/WS del gateway. Por tanto se descarta la opción Q4 inicial de “gateway Node como borde”.
+- Arquitectura corregida: `Front → Nginx (:8080) → traductor Node (:3000 interno) → gRPC auth :50051 / viajes :50053`. Nginx conserva rate limit, `x-request-id`, `/healthz`, `503` y el proxy WS a `api-viajes`; el traductor con `src/` solo recibe los dos `POST /execute` y los convierte a gRPC.
+- `docker-compose.yml` raíz sigue con un único servicio `gateway` (Nginx); el traductor Node se ejecuta local con pnpm. Sin Dockerfiles ni imágenes propias.
+- Se reescribió `gateway/specs/001-gateway-http-grpc/spec.md` con este reparto. Sigue en estado ABIERTA, pendiente de aprobación de Spec; todavía no se han tocado documentos gobernantes ni código.
