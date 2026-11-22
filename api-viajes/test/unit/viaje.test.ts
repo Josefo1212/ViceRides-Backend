@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Viaje } from '../../src/bo/Trips/Viaje.js';
 import type { Database } from '../../src/database/Database.js';
 import type { UserContext } from '../../src/lib/context.js';
+import { setEventPublisher, type TripEventInput } from '../../src/lib/events.js';
 import { setIdentityPort, type PersonaContext } from '../../src/lib/identity.js';
 
 const USER_ID = '22222222-2222-4222-8222-222222222222';
 const TRIP_ID = '44444444-4444-4444-8444-444444444444';
 const FECHA = new Date('2026-11-21T12:00:00.000Z');
 const FECHA_CANCEL = new Date('2026-11-21T12:01:00.000Z');
+const FECHA_CAMBIO = new Date('2026-11-21T12:02:00.000Z');
 
 const contexto: UserContext = {
   usuarioId: USER_ID,
@@ -72,10 +74,13 @@ interface Mapa {
   insertarError?: unknown;
   viajes?: Row[];
   viajesConductor?: Row[];
+  viajeParaConductor?: Row[];
   conductorPorPersona?: Row[];
   total?: number;
   totalConductor?: number;
   cancelarFilas?: number;
+  iniciarFilas?: number;
+  finalizarFilas?: number;
   contextoUsuario?: PersonaContext & { found: boolean };
 }
 
@@ -83,7 +88,7 @@ interface Mapa {
 const resolver =
   (map: Mapa): Resolver =>
   (sql, params) => {
-    if (sql.includes('FROM zona z')) {
+    if (sql.includes('FROM zona z JOIN ciudad')) {
       const fila = map.zonas?.get(params[0] as number);
       return resultado(fila === undefined ? [] : [fila]);
     }
@@ -107,8 +112,34 @@ const resolver =
       return resultado(map.insertar ?? [{ id: TRIP_ID, fecha_solicitud: FECHA }]);
     }
     if (sql.includes('JOIN vehiculo v')) return resultado([]);
+    if (sql.includes('v.conductor_id = $2::uuid') && sql.includes('JOIN zona zo')) {
+      return resultado(map.viajeParaConductor ?? []);
+    }
     if (sql.includes('JOIN zona zo')) {
       return resultado(map.viajes ?? [filaViaje()]);
+    }
+    if (sql.includes('fecha_inicio = now()')) {
+      if (map.iniciarFilas === 0) return resultado([]);
+      return resultado([
+        filaViaje({
+          conductor_id: params[1],
+          estado: 'EN_CURSO',
+          fecha_inicio: FECHA_CAMBIO,
+          updated_at: FECHA_CAMBIO,
+        }),
+      ]);
+    }
+    if (sql.includes('fecha_fin = now()')) {
+      if (map.finalizarFilas === 0) return resultado([]);
+      return resultado([
+        filaViaje({
+          conductor_id: params[1],
+          estado: 'COMPLETADO',
+          fecha_inicio: FECHA_CAMBIO,
+          fecha_fin: FECHA_CAMBIO,
+          updated_at: FECHA_CAMBIO,
+        }),
+      ]);
     }
     if (sql.includes('UPDATE viaje')) {
       if (map.cancelarFilas === 0) return resultado([]);
@@ -142,6 +173,7 @@ const zona = (id: number, activo: boolean): Row => ({
 let mapa: Mapa;
 let db: Database;
 let calls: { sql: string; params: unknown[] }[];
+let eventos: TripEventInput[];
 
 beforeEach(() => {
   mapa = {
@@ -157,10 +189,13 @@ beforeEach(() => {
     getUserContext: async () => mapa.contextoUsuario,
     getPersonasContext: async () => [],
   });
+  eventos = [];
+  setEventPublisher({ emit: (input) => void eventos.push(input) });
 });
 
 afterEach(() => {
   setIdentityPort(undefined);
+  setEventPublisher(undefined);
 });
 
 const nuevaViaje = () => new Viaje(db, contexto);
@@ -433,5 +468,110 @@ describe('Trips.Viaje.listarViajesConductor (T-008)', () => {
       status: 404,
     });
     expect(sqlDe('v.conductor_id = $1::uuid')).toHaveLength(0);
+  });
+});
+
+describe('Trips.Viaje.iniciarViaje / finalizarViaje (T-009)', () => {
+  const CONDUCTOR_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const PERSONA_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+  const conConductor = (): void => {
+    mapa.contextoUsuario = {
+      found: true,
+      personaId: PERSONA_ID,
+      userId: 'u-conductor',
+      email: 'conductor@example.com',
+      fullName: 'Conductor',
+      active: true,
+      ciudadId: 7,
+    };
+    mapa.conductorPorPersona = [{ id: CONDUCTOR_ID }];
+  };
+
+  it('AC-006/AC-013: SOLICITADO → EN_CURSO con marca de tiempo y evento', async () => {
+    conConductor();
+    mapa.viajeParaConductor = [filaViaje({ conductor_id: CONDUCTOR_ID })];
+
+    const item = await nuevaViaje().iniciarViaje({ tripId: TRIP_ID });
+
+    expect(item).toMatchObject({
+      id: TRIP_ID,
+      status: 'IN_PROGRESS',
+      driverId: CONDUCTOR_ID,
+      startedAt: FECHA_CAMBIO.toISOString(),
+      updatedAt: FECHA_CAMBIO.toISOString(),
+    });
+    expect(sqlDe('fecha_inicio = now()')[0]?.params).toEqual([TRIP_ID, CONDUCTOR_ID]);
+    expect(eventos).toHaveLength(1);
+    expect(eventos[0]).toMatchObject({
+      event: 'trip.started',
+      tripId: TRIP_ID,
+      requestId: 'req-1',
+      data: { status: 'IN_PROGRESS' },
+    });
+  });
+
+  it('AC-007/AC-020: EN_CURSO → COMPLETADO con marca de tiempo y evento', async () => {
+    conConductor();
+    mapa.viajeParaConductor = [
+      filaViaje({ conductor_id: CONDUCTOR_ID, estado: 'EN_CURSO', fecha_inicio: FECHA }),
+    ];
+
+    const item = await nuevaViaje().finalizarViaje({ tripId: TRIP_ID });
+
+    expect(item).toMatchObject({
+      status: 'COMPLETED',
+      finishedAt: FECHA_CAMBIO.toISOString(),
+      updatedAt: FECHA_CAMBIO.toISOString(),
+    });
+    expect(sqlDe('fecha_fin = now()')[0]?.params).toEqual([TRIP_ID, CONDUCTOR_ID]);
+    expect(eventos[0]).toMatchObject({ event: 'trip.completed', requestId: 'req-1' });
+  });
+
+  it('AC-008: un viaje ajeno → 404 sin UPDATE ni evento', async () => {
+    conConductor();
+    mapa.viajeParaConductor = [];
+    await expect(nuevaViaje().iniciarViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      status: 404,
+    });
+    await expect(nuevaViaje().finalizarViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      status: 404,
+    });
+    expect(sqlDe('fecha_inicio = now()')).toHaveLength(0);
+    expect(sqlDe('fecha_fin = now()')).toHaveLength(0);
+    expect(eventos).toHaveLength(0);
+  });
+
+  it('AC-008/AC-017: estado incompatible → 409 sin UPDATE ni evento', async () => {
+    conConductor();
+    mapa.viajeParaConductor = [
+      filaViaje({ conductor_id: CONDUCTOR_ID, estado: 'COMPLETADO' }),
+      filaViaje({ conductor_id: CONDUCTOR_ID, estado: 'CANCELADO' }),
+    ];
+    await expect(nuevaViaje().iniciarViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      status: 409,
+    });
+    mapa.viajeParaConductor = [filaViaje({ conductor_id: CONDUCTOR_ID })];
+    await expect(nuevaViaje().finalizarViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      status: 409,
+    });
+    expect(sqlDe('fecha_inicio = now()')).toHaveLength(0);
+    expect(sqlDe('fecha_fin = now()')).toHaveLength(0);
+    expect(eventos).toHaveLength(0);
+  });
+
+  it('AC-017: carrera perdida (0 filas) → 409 sin evento', async () => {
+    conConductor();
+    mapa.viajeParaConductor = [filaViaje({ conductor_id: CONDUCTOR_ID })];
+    mapa.iniciarFilas = 0;
+    await expect(nuevaViaje().iniciarViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      status: 409,
+    });
+    expect(eventos).toHaveLength(0);
   });
 });

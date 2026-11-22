@@ -373,6 +373,65 @@ export class Viaje {
     };
   }
 
+  /**
+   * `START_TRIP`: `SOLICITADO → EN_CURSO`. Propiedad y estado se comprueban
+   * antes de escribir; la guarda del `UPDATE` resuelve la carrera (0 filas →
+   * 409). El evento se publica solo tras la escritura confirmada.
+   */
+  async iniciarViaje(input: ObtenerViajeInput): Promise<TripItem> {
+    const conductorId = await this.conductorDelJwt();
+    const actual = await this.leerParaConductor(input.tripId, conductorId);
+    if (!puedeTransitar(ESTADO_BD[actual.status], 'EN_CURSO')) {
+      throw ErrorNegocio.conflict('El viaje no se puede iniciar desde su estado actual');
+    }
+
+    const iniciar = require('IniciarViaje');
+    const resultado = await this.db.query<ViajeRow>(
+      iniciar.sql,
+      bind(iniciar, { viajeId: input.tripId, conductorId }),
+    );
+    const fila = resultado.rows[0];
+    if (fila === undefined) throw ErrorNegocio.conflict('El viaje ya fue iniciado');
+
+    const item = aTrip(fila);
+    emitTripEvent({
+      event: 'trip.started',
+      tripId: item.id,
+      data: item,
+      requestId: this.requestId,
+    });
+    return item;
+  }
+
+  /**
+   * `END_TRIP`: `EN_CURSO → COMPLETADO`, con las mismas guardas que
+   * `iniciarViaje` y evento `trip.completed` posterior a la escritura.
+   */
+  async finalizarViaje(input: ObtenerViajeInput): Promise<TripItem> {
+    const conductorId = await this.conductorDelJwt();
+    const actual = await this.leerParaConductor(input.tripId, conductorId);
+    if (!puedeTransitar(ESTADO_BD[actual.status], 'COMPLETADO')) {
+      throw ErrorNegocio.conflict('El viaje no se puede finalizar desde su estado actual');
+    }
+
+    const finalizar = require('FinalizarViaje');
+    const resultado = await this.db.query<ViajeRow>(
+      finalizar.sql,
+      bind(finalizar, { viajeId: input.tripId, conductorId }),
+    );
+    const fila = resultado.rows[0];
+    if (fila === undefined) throw ErrorNegocio.conflict('El viaje ya fue finalizado');
+
+    const item = aTrip(fila);
+    emitTripEvent({
+      event: 'trip.completed',
+      tripId: item.id,
+      data: item,
+      requestId: this.requestId,
+    });
+    return item;
+  }
+
   /** `GET_TRIP`: detalle propio o `404` (sin revelar existencia ajena). */
   async obtenerViaje(input: ObtenerViajeInput): Promise<TripItem> {
     return this.leer(input.tripId);
@@ -404,6 +463,18 @@ export class Viaje {
       throw ErrorNegocio.conflict('El viaje ya no se puede cancelar');
     }
     return this.leer(input.tripId);
+  }
+
+  /** Viaje asignado al conductor del JWT o `404` (propiedad en el `WHERE`). */
+  private async leerParaConductor(tripId: string, conductorId: string): Promise<TripItem> {
+    const consulta = require('ObtenerViajeParaConductor');
+    const resultado = await this.db.query<ViajeRow>(
+      consulta.sql,
+      bind(consulta, { viajeId: tripId, conductorId }),
+    );
+    const fila = resultado.rows[0];
+    if (fila === undefined) throw ErrorNegocio.notFound('Viaje no encontrado');
+    return aTrip(fila);
   }
 
   /** Conductor de la identidad del JWT (gRPC) o `404` (AC-005). */
