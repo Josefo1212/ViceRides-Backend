@@ -592,3 +592,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Prueba primero:** `api-viajes/test/unit/loader.test.ts` ampliado (38 consultas, nombres nuevos, guardas de propiedad/estado/unicidad, `FOR UPDATE` y `updated_at`) falló con 2 fallos antes del cambio; tras implementarlo, **238/238** unitarias pasan (24 archivos).
 - **Código:** 6 sentencias nuevas en `api-viajes/src/bo/Trips/queries.yaml` (`ObtenerViajeParaCalificacion`, `ActualizarCalificacionViaje`, `BloquearConductor`, `ActualizarConductorCalificacion`, `ListarCalificacionesPasajero`, `ContarCalificacionesPasajero`). Único cambio aditivo a una sentencia existente: `ObtenerConductorPorId` ahora selecciona también la caché del conductor, sin cambiar parámetros ni consumidores (documentado en plan y modelo). Sin DDL y sin lectura de `persona`/`usuario`.
 - **Fronteras:** `test/unit/queries-escrituras.test.ts` actualizado para reflejar que `Trips` ahora escribe también la caché de `conductor` solo desde `ActualizarConductorCalificacion`, sin `DELETE`. `format`, `lint` y `typecheck` limpios. Siguiente tarea: T-034 (esquemas Zod de las 3 actions).
+
+## 2026-11-22 — T-034: esquemas Zod de las 3 actions de calificación
+
+- **Prueba primero:** `api-viajes/test/unit/actions.test.ts` ampliado con 4 pruebas (registro de actions, nota entera 1…5, paginación y `driverId` uuid) falló con **4 fallos** antes del cambio; tras implementarlo, **242/242** unitarias pasan.
+- **Código:** `src/dtos/actions.ts` gana `RATE_TRIP`, `LIST_MY_RATINGS` y `GET_DRIVER_RATING`, todos `z.strictObject`; `rating` usa `z.number().int().min(1).max(5)` y sin `Idempotency-Key` (Q2). `schemaFor` los expone al pipeline existente sin cambios en `routes.ts`.
+- **Verificación:** `format`, `lint` y `typecheck` limpios. Siguiente tarea: T-035 (BO `calificarViaje` con prueba primero).

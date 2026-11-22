@@ -432,3 +432,58 @@ describe('dtos/actions — pagos (015)', () => {
     expect(schema?.safeParse({ paymentId: PAYMENT_ID, extra: 1 }).success).toBe(false);
   });
 });
+
+describe('dtos/actions — calificaciones (016)', () => {
+  const NUEVAS = ['RATE_TRIP', 'LIST_MY_RATINGS', 'GET_DRIVER_RATING'] as const;
+
+  it('FR-007: el registro cubre las 3 actions de calificación', () => {
+    for (const action of NUEVAS) {
+      expect(Object.keys(actionSchemas), action).toContain(action);
+      expect(schemaFor(action), action).toBeDefined();
+    }
+    const nombre: ActionName = 'RATE_TRIP';
+    expect(actionSchemas[nombre]).toBeDefined();
+  });
+
+  it('AC-005: RATE_TRIP solo acepta nota entera de 1 a 5 con tripId uuid', () => {
+    const schema = schemaFor('RATE_TRIP');
+    for (const rating of [1, 2, 3, 4, 5]) {
+      expect(schema?.safeParse({ tripId: TRIP_ID, rating }).success, String(rating)).toBe(true);
+    }
+    for (const rating of [0, 6, -1, 3.5, '5', null, undefined]) {
+      expect(schema?.safeParse({ tripId: TRIP_ID, rating }).success, String(rating)).toBe(false);
+    }
+    expect(schema?.safeParse({ tripId: 'no-uuid', rating: 5 }).success).toBe(false);
+    expect(schema?.safeParse({ rating: 5 }).success).toBe(false);
+    expect(schema?.safeParse({ tripId: TRIP_ID, rating: 5, extra: 1 }).success).toBe(false);
+    expect(schema?.safeParse({ tripId: TRIP_ID, rating: 5, idempotencyKey: 'clave' }).success).toBe(
+      false,
+    );
+  });
+
+  it('AC-010: LIST_MY_RATINGS pagina con defaults 1/20 y topes 1000/100', () => {
+    const schema = schemaFor('LIST_MY_RATINGS');
+    expect(schema?.safeParse({}).data).toEqual({ page: 1, pageSize: 20 });
+    expect(schema?.safeParse({ page: 1000, pageSize: 100 }).success).toBe(true);
+    for (const params of [
+      { page: 0 },
+      { pageSize: 0 },
+      { page: 1001 },
+      { pageSize: 101 },
+      { page: 1.5 },
+      { pasajeroUsuarioId: TRIP_ID },
+      { extra: 1 },
+    ]) {
+      expect(schema?.safeParse(params).success, JSON.stringify(params)).toBe(false);
+    }
+  });
+
+  it('AC-011: GET_DRIVER_RATING exige solo driverId uuid', () => {
+    const schema = schemaFor('GET_DRIVER_RATING');
+    expect(schema?.safeParse({ driverId: TRIP_ID }).success).toBe(true);
+    expect(schema?.safeParse({ driverId: 'no-uuid' }).success).toBe(false);
+    expect(schema?.safeParse({}).success).toBe(false);
+    expect(schema?.safeParse({ driverId: TRIP_ID, extra: 1 }).success).toBe(false);
+    expect(schema?.safeParse({ driverId: TRIP_ID, rating: 5 }).success).toBe(false);
+  });
+});

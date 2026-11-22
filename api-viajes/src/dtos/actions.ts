@@ -203,6 +203,21 @@ export const actionSchemas = {
     paymentId: z.uuid(),
     reason: z.string().max(200).optional(),
   }),
+
+  /** Alta terminal de la nota del pasajero (BO `Trips.Calificacion.calificarViaje`). */
+  RATE_TRIP: z.strictObject({
+    tripId: z.uuid(),
+    rating: z.number().int().min(1).max(5),
+  }),
+
+  /** Notas propias paginadas (BO `Trips.Calificacion.listarMisCalificaciones`). */
+  LIST_MY_RATINGS: z.strictObject({
+    page: z.number().int().min(1).max(1000).default(1),
+    pageSize: z.number().int().min(1).max(100).default(20),
+  }),
+
+  /** Caché agregada del conductor (BO `Trips.Calificacion.obtenerCalificacionConductor`). */
+  GET_DRIVER_RATING: z.strictObject({ driverId: z.uuid() }),
 } as const;
 
 export type ActionName = keyof typeof actionSchemas;
