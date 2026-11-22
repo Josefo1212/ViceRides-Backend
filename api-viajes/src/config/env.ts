@@ -17,6 +17,7 @@ const envSchema = z.object({
   SERVICE_NAME: z.string().min(1).default('api-viajes'),
   HOST: z.string().min(1).default('0.0.0.0'),
   PORT: z.coerce.number().int().positive().max(65_535).default(3002),
+  GRPC_PORT: z.coerce.number().int().positive().max(65_535).default(50053),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z
     .string()

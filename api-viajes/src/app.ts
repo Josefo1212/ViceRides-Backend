@@ -6,6 +6,7 @@ import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
 import { createAuthClient, type AuthClient } from './grpc/AuthClient.js';
 import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
+import { createGrpcServer } from './grpc/server.js';
 import { setBoLogger } from './lib/bo-log.js';
 import { createEventBus, setEventPublisher } from './lib/events.js';
 import { setIdentityPort } from './lib/identity.js';
@@ -15,6 +16,7 @@ import { resolveRequestId } from './lib/requestId.js';
 import { routes } from './routes/routes.js';
 import { wsErrorHandler, wsRoutes } from './routes/ws.js';
 import { createSecurity, type Security } from './security/Security.js';
+import { createExecuteAction } from './services/executeAction.js';
 import { createJwtVerifier, type JwtVerifier } from './services/JwtVerifier.js';
 
 /** Límite de mensaje WS (1 MiB) y subprotocolo único admitido (spec 014). */
@@ -154,6 +156,27 @@ export const buildApp = (options: AppOptions) => {
       audience: options.config.JWT_AUDIENCE,
     });
 
+  // Pipeline compartido por `POST /execute` y por el RPC `Execute` del gateway
+  // (spec 001, D4). Los middlewares no se duplican: ambos transportes llegan a
+  // la misma función con una vista mínima del request.
+  const executeAction = createExecuteAction({
+    security,
+    jwtVerifier,
+    cache,
+    logger: options.logger,
+    schemaFor,
+  });
+
+  // Servidor gRPC propio (spec 001): expone `ViajesService.Execute` en la red
+  // interna. No sustituye al HTTP/WS ni valida por sí mismo: usa el pipeline.
+  const grpcServer = createGrpcServer({
+    host: options.config.HOST,
+    port: options.config.GRPC_PORT,
+    logger: options.logger,
+    executeAction,
+  });
+  app.decorate('grpcServer', grpcServer);
+
   setBoLogger(options.logger);
 
   // Bus efímero del ciclo de viaje (spec 014): el mismo publicador lo usan los
@@ -198,14 +221,7 @@ export const buildApp = (options: AppOptions) => {
   app.decorate('auth', auth);
   app.decorate('jwtVerifier', jwtVerifier);
 
-  void app.register(routes, {
-    db: options.db,
-    security,
-    jwtVerifier,
-    cache,
-    logger: options.logger,
-    schemaFor,
-  });
+  void app.register(routes, { db: options.db, jwtVerifier, executeAction });
 
   void app.register(wsRoutes, {
     db: options.db,

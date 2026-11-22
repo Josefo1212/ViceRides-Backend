@@ -23,6 +23,7 @@ describe('grpc/authProto', () => {
   it('AC-001: define AuthService con sus RPC, sin generación de código', () => {
     const { serviceDefinition, clientConstructor } = loadAuthProto();
     expect(Object.keys(serviceDefinition).sort()).toEqual([
+      'Execute',
       'GetJwks',
       'GetPersonasContext',
       'GetUserContext',
@@ -48,6 +49,15 @@ describe('grpc/authProto', () => {
       'fullName',
     ]);
     expect(fieldNames(packageDefinition, 'GetJwksResponse')).toEqual(['jwksJson']);
+    expect(fieldNames(packageDefinition, 'ExecuteRequest')).toEqual(['action', 'params']);
+    expect(fieldNames(packageDefinition, 'ExecuteResponse')).toEqual([
+      'ok',
+      'data',
+      'status',
+      'code',
+      'detail',
+      'instance',
+    ]);
   });
 
   it('AC-019: declara el RPC GetPersonasContext y sus mensajes (resolución en lote)', () => {

@@ -1,9 +1,14 @@
 import * as grpc from '@grpc/grpc-js';
 import type { ContextoUsuario, PersonaContexto, Usuario } from '../bo/Session/Usuario.js';
+import { ErrorNegocio } from '../errors/ErrorNegocio.js';
 import type { Logger } from '../lib/logger.js';
+import { problemFromError } from '../lib/problem.js';
 import { resolveRequestId } from '../lib/requestId.js';
+import type { ExecuteAction } from '../services/executeAction.js';
 import type { JwtService } from '../services/JwtService.js';
 import {
+  type ExecuteRequest,
+  type ExecuteResponse,
   type GetJwksRequest,
   type GetJwksResponse,
   type GetPersonasContextRequest,
@@ -11,11 +16,14 @@ import {
   type GetUserContextRequest,
   type GetUserContextResponse,
 } from './authProto.js';
+import { fromStruct, toStruct } from './struct.js';
 
 export interface HandlerDeps {
   readonly jwt: JwtService;
   readonly usuario: Usuario;
   readonly logger: Logger;
+  /** Pipeline compartido con `POST /execute`; opcional en pruebas de contrato antiguas. */
+  readonly executeAction?: ExecuteAction;
 }
 
 // Tipo (no interfaz) para que sea asignable a la firma con índice de
@@ -24,6 +32,7 @@ export type AuthHandlers = {
   GetUserContext: grpc.handleUnaryCall<GetUserContextRequest, GetUserContextResponse>;
   GetJwks: grpc.handleUnaryCall<GetJwksRequest, GetJwksResponse>;
   GetPersonasContext: grpc.handleUnaryCall<GetPersonasContextRequest, GetPersonasContextResponse>;
+  Execute: grpc.handleUnaryCall<ExecuteRequest, ExecuteResponse>;
 };
 
 const isBlank = (value: string): boolean => value.trim() === '';
@@ -35,6 +44,23 @@ const isBlank = (value: string): boolean => value.trim() === '';
 const requestIdDe = (metadata: grpc.Metadata): string => {
   const raw = metadata.get('x-request-id')[0];
   return resolveRequestId(typeof raw === 'string' ? raw : undefined);
+};
+
+/** Cabeceras HTTP propagadas por el traductor como metadata gRPC (spec 001, Q2). */
+const metadataString = (metadata: grpc.Metadata, clave: string): string | undefined => {
+  const raw = metadata.get(clave)[0];
+  return typeof raw === 'string' ? raw : undefined;
+};
+
+/** Equivalencia `problem+json` → código gRPC (spec 001, D5). */
+const grpcCodeFor = (status: number): grpc.status => {
+  if (status === 401) return grpc.status.UNAUTHENTICATED;
+  if (status === 403) return grpc.status.PERMISSION_DENIED;
+  if (status === 404) return grpc.status.NOT_FOUND;
+  if (status === 503) return grpc.status.UNAVAILABLE;
+  if (status === 409) return grpc.status.ALREADY_EXISTS;
+  if (status >= 400 && status < 500) return grpc.status.INVALID_ARGUMENT;
+  return grpc.status.INTERNAL;
 };
 
 /** Respuesta para un usuario inexistente (FR-006): `found = false`, resto vacío. */
@@ -143,6 +169,49 @@ export const createHandlers = (deps: HandlerDeps): AuthHandlers => {
         callback(null, { jwksJson: JSON.stringify(jwks) });
       } catch (error) {
         rejectInternal('GetJwks', requestId, error, callback);
+      }
+    },
+
+    Execute: async (call, callback) => {
+      const requestId = requestIdDe(call.metadata);
+      deps.logger.debug({ rpc: 'Execute', requestId }, 'RPC Execute');
+      if (deps.executeAction === undefined) {
+        callback({ code: grpc.status.UNIMPLEMENTED, message: 'Execute no disponible' });
+        return;
+      }
+      try {
+        const result = await deps.executeAction({
+          id: requestId,
+          ip: '127.0.0.1',
+          headers: {
+            authorization: metadataString(call.metadata, 'authorization'),
+            'idempotency-key': metadataString(call.metadata, 'idempotency-key'),
+          },
+          body: { action: call.request.action, params: fromStruct(call.request.params) },
+        });
+        const response: ExecuteResponse = {
+          ok: result.ok,
+          data: toStruct(result.data),
+          status: 0,
+          code: '',
+          detail: '',
+          instance: requestId,
+        };
+        callback(null, response);
+      } catch (error) {
+        if (error instanceof ErrorNegocio) {
+          const problem = problemFromError(error, requestId);
+          const fallo: grpc.ServiceError = {
+            name: 'ExecuteError',
+            message: error.code,
+            code: grpcCodeFor(problem.status),
+            details: JSON.stringify(problem),
+            metadata: new grpc.Metadata(),
+          };
+          callback(fallo);
+          return;
+        }
+        rejectInternal('Execute', requestId, error, callback);
       }
     },
   };

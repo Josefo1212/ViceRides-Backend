@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package vicerides.viajes.v1;
+
+import "google/protobuf/struct.proto";
+
+// Contrato gRPC propio de api-viajes (dueño, Art. 4.1). Campos en camelCase
+// (keepCase). Expone únicamente el RPC `Execute` que usa el traductor del
+// gateway (spec 001); la autorización y la ejecución siguen en el servicio.
+service ViajesService {
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+}
+
+// Contrato de `POST /execute` transportado por gRPC. El cliente solo envía la
+// action y sus params; el descriptor (subsistema/clase/metodo) lo resuelve
+// cache-service dentro del servicio (Art. 3.3).
+message ExecuteRequest {
+  string action = 1;
+  google.protobuf.Struct params = 2;
+}
+
+// Envelope que preserva `{ ok: true, data }` y el `problem+json` equivalente.
+message ExecuteResponse {
+  bool ok = 1;
+  google.protobuf.Struct data = 2;
+  int32 status = 3;             // 0 cuando ok
+  string code = 4;              // ErrorCode del servicio cuando falla
+  string detail = 5;
+  string instance = 6;          // requestId
+}

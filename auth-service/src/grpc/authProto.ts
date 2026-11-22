@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
+import type { StructValue } from './struct.js';
 
 /**
  * Contrato **propio** de `auth-service` (dueño, Art. 4.1). La ruta se resuelve
@@ -65,6 +66,21 @@ export type GetJwksRequest = Record<string, never>;
 
 export interface GetJwksResponse {
   jwksJson: string;
+}
+
+/** RPC aditivo `Execute` (spec 001): misma semántica que `POST /execute`. */
+export interface ExecuteRequest {
+  action: string;
+  params: StructValue;
+}
+
+export interface ExecuteResponse {
+  ok: boolean;
+  data: StructValue;
+  status: number;
+  code: string;
+  detail: string;
+  instance: string;
 }
 
 export interface LoadedAuthProto {

@@ -1,6 +1,6 @@
 Constitución del Proyecto — ViceRides Super-App (Backend)
 
-Versión: 4.0.0 · Ratificada: 2026-11-16 · Última enmienda: 2026-11-17 · Alcance: auth-service, cache-service, api-viajes, api-delivery, api-gateway, etl-worker
+Versión: 5.0.0 · Ratificada: 2026-11-16 · Última enmienda: 2026-11-22 · Alcance: auth-service, cache-service, api-viajes, api-delivery, api-gateway, etl-worker
 
 Este documento contiene los principios no negociables del backend. Toda spec, plan, tarea y línea de código DEBE cumplirlo. Si una spec entra en conflicto con esta constitución, gana la constitución y la spec se corrige.
 
@@ -11,7 +11,7 @@ Artículo I — Arquitectura y fronteras
 1.1 Servicios autorizados. Solo existen estos componentes. Agregar otro requiere una enmienda (Art. X).
 
 Componente	Puertos	Responsabilidad	Datos propios
-api-gateway (Nginx)	:80	Único punto de entrada, enrutamiento por prefijo, rate limit, soporte WebSocket	Ninguno
+api-gateway (Nginx + traductor HTTP→gRPC interno)	Nginx :8080; traductor :3000 (solo interno)	Único punto de entrada HTTP/WS: enrutamiento, rate limit, soporte WebSocket y traducción de los dos `POST /execute` a gRPC. El traductor no valida JWT/RBAC	Ninguno
 auth-service	HTTP :3001, gRPC :50051	Identidad, sesiones, JWT/JWKS, administración del RBAC (CRUD), catálogo geográfico (entidad_federal, ciudad). Sin estado en RAM	Neon (tablas de identidad, sesiones, RBAC y geografía)
 cache-service	gRPC :50052, HTTP :3004 (solo health)	Almacén propio en RAM: mapas RBAC (ActionMap, PermissionMethodMap) y revocaciones (RevokedTokensSet, RevokedUsersMap). Resuelve y autoriza actions. Solo interno	Ninguno persistente; carga el RBAC de Neon en solo lectura
 api-viajes	HTTP/WS :3002	Viajes, flota, conductores, vehículos, zonas, pagos	Neon (tablas de viajes, flota, zonas y pagos)
@@ -21,9 +21,9 @@ frontend-pwa	—	Cliente (fuera del alcance de este repositorio de backend)	—
 
 1.2 Protocolos.
 
-Navegador ↔ Gateway ↔ servicios: HTTP/1.1 + WebSocket. El gateway NO traduce protocolos: no convierte REST en gRPC. Solo enruta por prefijo y lo elimina (/api/viajes/execute llega al servicio como POST /execute).
-Servicio ↔ servicio: exclusivamente gRPC (Protobuf sobre HTTP/2) dentro de la red privada superapp_net.
-Los puertos gRPC (:50051, :50052) y el HTTP de cache-service (:3004) NO DEBEN publicarse en el host ni enrutarse desde el gateway. El HTTP de cache-service existe solo para los healthchecks de Docker.
+Navegador ↔ Nginx: HTTP/1.1 + WebSocket. Nginx es el único punto de entrada y **no traduce protocolos ni valida JWT/RBAC**: enruta por prefijo, aplica rate limit, propaga `x-request-id` y proxya el upgrade WS. Para `POST /api/auth/execute` y `POST /api/viajes/execute`, Nginx reenvía a un traductor HTTP→gRPC interno (`127.0.0.1:3000`) que llama al RPC `Execute` del servicio y reconstruye `problem+json`. El contrato externo no cambia.
+Servicio ↔ servicio: exclusivamente gRPC (Protobuf sobre HTTP/2) dentro de la red privada `superapp_net`. El gateway → servicio también es gRPC y usa el mismo contrato propio del servicio.
+Los puertos gRPC (:50051, :50052, :50053), el HTTP del traductor (:3000) y el HTTP de cache-service (:3004) NO DEBEN publicarse en el host ni enrutarse desde el exterior. El HTTP de cache-service existe solo para los healthchecks de Docker.
 NO DEBE existir comunicación HTTP/REST entre microservicios.
 
 1.3 Una base de datos, un dueño lógico.
@@ -41,6 +41,8 @@ NO DEBE introducirse Redis ni otro almacén de estado compartido externo sin enm
 Tras un reinicio, cache-service pierde las revocaciones en RAM. DEBERÍA rechazar (401) los tokens con iat anterior a su arranque, para forzar un refresh, de modo que ninguna revocación perdida quede vigente.
 
 1.5 Independencia de proyectos. Cada servicio es un proyecto autónomo: su propio package.json y pnpm-lock.yaml, su propio Dockerfile cuyo contexto de build es únicamente su carpeta, sus propias migraciones, pruebas y documentación. NO DEBE existir código, dependencia local ni workspace compartido entre servicios. Las utilidades pequeñas (errores, configuración, servicios de apoyo) se duplican en cada servicio. El contrato gRPC se distribuye según el Art. 4.1.
+
+Excepción: el `api-gateway` es un borde compuesto por Nginx y un traductor HTTP→gRPC, no un microservicio. El traductor es un proyecto pnpm independiente sin workspaces, no ejecuta actions, no tiene Dockerfile propio y se gestiona con `pnpm` y `scripts/run-local.sh`. Su estructura se rige por la excepción del Art. 5.2.
 
 Artículo II — Datos
 
@@ -111,7 +113,8 @@ Artículo IV — Contratos
 4.1 gRPC.
 
 Cada contrato tiene un único dueño, que mantiene su .proto en proto/. Los consumidores guardan una copia de solo lectura en su propio proto/, sincronizada con scripts/sync-proto.sh y nunca editada a mano.
-proto/auth.proto: dueño auth-service; copia en api-viajes y api-delivery. RPC: GetUserContext({ userId }) y GetJwks({}).
+proto/auth.proto: dueño auth-service; copia en api-viajes y api-delivery. RPC: GetUserContext({ userId }), GetJwks({}), GetPersonasContext({ personaIds }) y Execute({ action, params }) (aditivo, para el traductor del gateway).
+proto/viajes.proto: dueño api-viajes; copia de solo lectura en gateway. RPC: Execute({ action, params }).
 proto/cache.proto: dueño cache-service; copia en auth-service, api-viajes y api-delivery.
 Lectura (todos los consumidores): ResolveAndAuthorizeAction({ jti, userId, iat, perfilIds, action }) → { allowed, subsistema, clase, metodo, reason }, con reason en OK | REVOKED | FORBIDDEN | UNKNOWN_ACTION.
 Escritura (solo auth-service, Art. 3.7): RevokeToken({ jti, expiresAt }), RevokeUserTokens({ userId, since }) y ReloadPermissions({}).
@@ -156,6 +159,8 @@ Artículo V — Calidad de código
 5.2 Estructura modular. Cada servicio sigue la misma estructura (bo/, config/, database/, dtos/, errors/, grpc/, lib/, middlewares/, routes/, security/, services/). bo/ es un espejo del RBAC: una carpeta por subsistema, una clase por clase de negocio. Las dependencias apuntan así: routes/grpc/middlewares → security → bo → database. Un BO NO DEBE importar nada de routes, middlewares ni grpc. lib/ contiene utilidades transversales sin estado de negocio (logger, formato de errores); puede ser importada por cualquier capa y NO DEBE importar de bo/ ni de routes/.
 
 Excepción: cache-service no ejecuta actions, así que no tiene bo/, dtos/, security/ ni POST /execute. Su estructura es cache/ (almacén en RAM y queries), config/, database/, grpc/, lib/, routes/ (solo health) y services/.
+
+Excepción: `gateway/` no ejecuta actions: Nginx es el borde y el traductor solo convierte los dos `POST /execute` a gRPC. Su estructura es `proto/` (copias de solo lectura), `src/config/`, `src/grpc/`, `src/lib/`, `src/routes/`, `src/services/`, `src/server.ts` y `test/`; no tiene `bo/`, `dtos/`, `security/` ni `POST /execute` propio.
 
 5.3 Ninguna regla de negocio en routes, middlewares ni handlers gRPC; vive en los BO. Las transiciones de estado (viaje, pago, pedido) se implementan como máquinas de estado explícitas dentro del BO correspondiente.
 
@@ -218,3 +223,4 @@ Versión	Fecha	Cambio	ADR
 2.0.0	2026-11-16	Esquema único public sin roles ni triggers; SQL puro con queries.yaml; estructura modular por subsistema; contrato por actions	ADR-0001
 3.0.0	2026-11-16	Art. 6.2: integración contra la BD de desarrollo (Neon), sin contenedores. Se normalizan las referencias de schema (metodo.action, sin prefijo auth.) y se añade lib/ a la estructura del Art. 5.2	ADR-0001, ADR-0002
 4.0.0	2026-11-17	Nuevo cache-service (almacén propio en RAM): los mapas RBAC y las revocaciones salen de auth-service, que queda sin estado; contrato cache.proto; GetJwks por gRPC; credencial interna para escrituras (Arts. 1.1, 1.3, 1.4, 3.2, 3.3, 3.7, 4.1, 5.2, 9.6)	ADR-0003
+5.0.0	2026-11-22	Gateway con traductor HTTP→gRPC detrás de Nginx: RPC `Execute` aditivos en auth-service y api-viajes, pipeline de seguridad reutilizado y excepción de estructura para `gateway/` (Arts. 1.1, 1.2, 1.5, 4.1, 5.2)	ADR-0004

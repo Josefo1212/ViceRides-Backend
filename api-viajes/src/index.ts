@@ -8,8 +8,8 @@ import { createLogger } from './lib/logger.js';
  *
  * Orden: `loadConfig` (fail-fast) → `Database` → `buildApp` → `refreshBo()` →
  * `jwtVerifier.load()` (Q3: si el JWKS no carga, se cierra todo y `exit(1)`) →
- * `listen`. `SIGTERM`/`SIGINT` cierran HTTP, los canales gRPC y el pool, y salen
- * con `0`. No hay servidor gRPC ni par de claves propio.
+ * `listen`. `SIGTERM`/`SIGINT` cierran HTTP, el servidor gRPC propio, los
+ * canales gRPC y el pool, y salen con `0`. No hay par de claves propio.
  */
 const bootstrap = async (): Promise<void> => {
   let config: Config;
@@ -35,6 +35,7 @@ const bootstrap = async (): Promise<void> => {
   } catch (error) {
     logger.error({ err: error }, 'no se pudo cargar el motor de seguridad');
     await app.close();
+    await app.grpcServer.stop();
     app.cache.close();
     app.auth.close();
     await db.close();
@@ -44,6 +45,7 @@ const bootstrap = async (): Promise<void> => {
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     logger.info({ signal }, 'apagando servicio');
     try {
+      await app.grpcServer.stop();
       await app.close();
       app.cache.close();
       app.auth.close();
@@ -65,6 +67,19 @@ const bootstrap = async (): Promise<void> => {
   } catch (error) {
     logger.error({ err: error }, 'no se pudo cargar el JWKS de auth-service');
     await app.close();
+    await app.grpcServer.stop();
+    app.cache.close();
+    app.auth.close();
+    await db.close();
+    process.exit(1);
+  }
+
+  try {
+    const grpcPort = await app.grpcServer.start();
+    logger.info({ port: grpcPort }, 'servidor gRPC de viajes listo');
+  } catch (error) {
+    logger.error({ err: error }, 'no se pudo iniciar el servidor gRPC');
+    await app.close();
     app.cache.close();
     app.auth.close();
     await db.close();
@@ -77,6 +92,7 @@ const bootstrap = async (): Promise<void> => {
   } catch (error) {
     logger.error({ err: error }, 'no se pudo iniciar el servidor');
     await app.close();
+    await app.grpcServer.stop();
     app.cache.close();
     app.auth.close();
     await db.close();

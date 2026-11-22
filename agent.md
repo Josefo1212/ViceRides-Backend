@@ -30,6 +30,7 @@ constitución → spec → plan → tasks → implementación → verificación
 **Reglas de flujo**
 - No escribas código de producción si no hay `tasks.md` aprobado.
 - Escribe primero la prueba que falla (por criterio `AC-xxx`), luego el código.
+- Una fase cerrada solo se reabre con una spec nueva aprobada: el cierre anterior queda como histórico y se declara **supersedido** en `bitacora.md` y en la hoja de ruta (§7).
 - Una tarea = un cambio pequeño y revisable = un commit (`feat(auth): ... [T-007]`, formato Conventional Commits).
 - Todo lo ambiguo se marca `[NEEDS CLARIFICATION]` y se pregunta. No inventes requisitos ni "mejoras" no pedidas.
 - Al terminar una tarea, informa: qué cambió, qué pruebas pasaron, qué quedó pendiente, y deja una entrada en `bitacora.md`.
@@ -84,7 +85,7 @@ Navegador/PWA ──HTTPS/WSS──► Cloudflare ──► cloudflared ──�
 etl-worker (Python): lee Neon (solo lectura) + Atlas (solo lectura) ──► Neon DW (esquema en estrella)
 ```
 
-- Gateway ↔ servicios: **HTTP/WS**. Servicio ↔ servicio: **gRPC**. Nginx no traduce protocolos; solo elimina el prefijo (`/api/viajes/execute` → `POST /execute`). `cache-service` no tiene ruta en el gateway.
+- Nginx ↔ servicios: **HTTP/WS**. Servicio ↔ servicio: **gRPC**. Nginx no traduce protocolos; solo enruta por prefijo y elimina el prefijo en las rutas HTTP directas. Los dos `POST /api/<servicio>/execute` se desvían al traductor interno de `gateway/src/`, que los convierte al RPC `Execute` por gRPC. El traductor no valida JWT/RBAC; la validación sigue en el servicio. `cache-service` no tiene ruta en el gateway.
 - **`cache-service` es "nuestro Redis".** Al arrancar carga desde Neon (solo lectura) el `ActionMap`, el `PermissionMethodMap` (`"Trips_Trip_requestTrip_2" → true`) y mantiene en RAM el `RevokedTokensSet` (`jti`) y el `RevokedUsersMap` (`userId → since`). Una sola réplica.
 - `auth-service` ya **no guarda mapas ni estado en RAM**: solo escribe en `cache-service` cuando cambia algo (logout, cambio de perfil, administración del RBAC).
 - Delivery obtiene `email` y `ciudad` del usuario vía gRPC a `auth-service` (`GetUserContext`), fuera del camino caliente de cada petición.
@@ -177,7 +178,7 @@ viceRides/
 │   ├── init.sql               # ejecución única sobre una base vacía
 │   └── schema.dbml            # modelo completo de referencia
 ├── docker-compose.yml         # orquestación local y red superapp_net
-├── gateway/                   # Dockerfile + nginx.conf del api-gateway
+├── gateway/                   # Nginx (template) + traductor HTTP→gRPC en src/; un solo servicio en Compose
 ├── docs/adr/                  # ADRs globales
 ├── cache-service/             # dueño de proto/cache.proto; mapas RBAC y revocaciones en RAM
 ├── auth-service/              # dueño de proto/auth.proto y de las tablas de identidad/RBAC
@@ -259,6 +260,26 @@ cache-service/
 └── specs/NNN-slug/{spec.md,plan.md,tasks.md,data-model.md,contracts/}
 ```
 
+Estructura de `gateway/` (borde compuesto; no ejecuta `actions`):
+
+```
+gateway/
+├── nginx.conf.template       # borde HTTP/WS: rate limit, x-request-id, health, 503, WS
+├── proto/                    # copias de solo lectura de auth.proto y viajes.proto
+├── src/
+│   ├── config/               # variables del traductor (sin secretos)
+│   ├── grpc/                 # loaders y clientes gRPC de auth/viajes
+│   ├── lib/                  # logger y conversión JSON ↔ google.protobuf.Struct
+│   ├── routes/               # POST /execute interno del traductor
+│   ├── services/             # traducción y mapeo de errores a problem+json
+│   └── server.ts             # Fastify en 127.0.0.1:3000
+├── scripts/run-local.sh      # arranca y apaga Nginx + traductor
+└── test/                     # node:test, PRUEBA PRIMERO por AC-xxx
+```
+
+`docker-compose.yml` sigue con un único servicio `gateway` (Nginx). El
+traductor se ejecuta con `pnpm` y no se publica ni se contenedoriza en esta fase.
+
 La carpeta `db/` de cada servicio es independiente y contiene únicamente sus
 migraciones: `auth-service/db/migrations/` toca solo las tablas de identidad,
 sesiones, RBAC y geografía, `api-viajes/db/migrations/` toca solo las tablas de
@@ -316,9 +337,11 @@ en `docs/adr/` y la configuración de orquestación en la raíz.
 
 ## 7. Hoja de ruta (orden obligatorio)
 
-**Fase 0 — Cimientos — CERRADA** (`000-gateway-docker`, 2026-11-22; gateway local con Compose mínimo; Docker de microservicios queda para después)
-- Cimientos globales en la raíz: `docker-compose.yml` (solo el servicio `gateway`), `gateway/` (Nginx local) y `db/` (`init.sql` + `schema.dbml`, incluyendo `metodo.action`).
-- Las specs de cada servicio se mantienen dentro de ese servicio; la primera spec de negocio será `auth-service/specs/001-auth-schema/`.
+**Fase 0 — Cimientos — REABIERTA** (`001-gateway-http-grpc`, 2026-11-22; supersede el cierre histórico de `000-gateway-docker` en `2e4d725`)
+- Nginx conserva el borde: `:8080`, rate limit, `x-request-id`, `/healthz`, `503` y el proxy WS a `api-viajes`. Sigue siendo el único punto de entrada.
+- Detrás de Nginx, `gateway/src/` traduce solo `POST /api/auth/execute` y `POST /api/viajes/execute` a los RPC `Execute` de cada servicio; no valida JWT/RBAC y reenvía la metadata de seguridad.
+- `docker-compose.yml` mantiene un único servicio `gateway` (Nginx). Sin Dockerfiles de microservicios, imágenes propias ni scripts `docker:*`; el traductor corre con `pnpm`.
+- Cimientos globales en la raíz: `db/` (`init.sql` + `schema.dbml`, incluyendo `metodo.action`) y `docs/adr/` (ADR-0004). Las specs de negocio siguen dentro de cada servicio.
 
 **Fase 1 — `cache-service`** (va primero: solo depende de la base de datos, y el `/execute` y el `logout` de `auth-service` dependen de él)
 - `030-cache-carga`: configuración, conexión a Neon en solo lectura, `queries.yaml`, `CacheStore` con cambio atómico de mapas, `CACHE_REFRESH_SECONDS`, `/healthz` y `/readyz` (listo tras la primera carga).

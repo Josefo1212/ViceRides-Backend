@@ -18,6 +18,7 @@ import { resolveRequestId } from './lib/requestId.js';
 import { authRoutes } from './routes/authRoutes.js';
 import { routes } from './routes/routes.js';
 import { createSecurity, type Security } from './security/Security.js';
+import { createExecuteAction } from './services/executeAction.js';
 import { createJwtService } from './services/JwtService.js';
 import { createPasswordService } from './services/PasswordService.js';
 
@@ -123,6 +124,17 @@ export const buildApp = (options: AppOptions) => {
   app.decorate('security', security);
   app.decorate('cache', cache);
 
+  // Pipeline compartido por `POST /execute` y por el RPC `Execute` del gateway
+  // (spec 001, D4). Los middlewares no se duplican: ambos transportes llegan a
+  // la misma función con una vista mínima del request.
+  const executeAction = createExecuteAction({
+    security,
+    jwt,
+    cache,
+    logger: options.logger,
+    schemaFor,
+  });
+
   // Servidor gRPC de identidad (007): contexto del usuario y JWKS por la red
   // interna, sin HTTP entre servicios. Se apoya en el mismo `jwt` y en un BO
   // `Usuario` del *composition root*; las pruebas pueden usar uno directo.
@@ -140,6 +152,7 @@ export const buildApp = (options: AppOptions) => {
     jwt,
     usuario: usuarioGrpc,
     logger: options.logger,
+    executeAction,
     enableReflection: options.config.NODE_ENV !== 'production',
   });
   app.decorate('grpcServer', grpcServer);
@@ -172,14 +185,7 @@ export const buildApp = (options: AppOptions) => {
   setAuditPort(createAuditPort({ logger: options.logger, sink: new Evento(options.db) }));
 
   void app.register(cookie);
-  void app.register(routes, {
-    db: options.db,
-    security,
-    jwt,
-    cache,
-    logger: options.logger,
-    schemaFor,
-  });
+  void app.register(routes, { db: options.db, executeAction });
   void app.register(authRoutes, {
     db: options.db,
     password,

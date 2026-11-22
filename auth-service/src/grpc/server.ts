@@ -2,6 +2,7 @@ import * as grpc from '@grpc/grpc-js';
 import { ReflectionService } from '@grpc/reflection';
 import type { Usuario } from '../bo/Session/Usuario.js';
 import type { Logger } from '../lib/logger.js';
+import type { ExecuteAction } from '../services/executeAction.js';
 import type { JwtService } from '../services/JwtService.js';
 import { loadAuthProto } from './authProto.js';
 import { createHandlers } from './handlers.js';
@@ -12,6 +13,8 @@ export interface GrpcServerOptions {
   readonly jwt: JwtService;
   readonly usuario: Usuario;
   readonly logger: Logger;
+  /** Pipeline compartido con `POST /execute` (spec 001). */
+  readonly executeAction?: ExecuteAction;
   /** Server reflection (introspección): solo fuera de producción (Q3). */
   readonly enableReflection: boolean;
 }
@@ -35,7 +38,12 @@ export const createGrpcServer = (options: GrpcServerOptions): GrpcServer => {
 
   server.addService(
     serviceDefinition,
-    createHandlers({ jwt: options.jwt, usuario: options.usuario, logger: options.logger }),
+    createHandlers({
+      jwt: options.jwt,
+      usuario: options.usuario,
+      logger: options.logger,
+      executeAction: options.executeAction,
+    }),
   );
 
   if (options.enableReflection) {
