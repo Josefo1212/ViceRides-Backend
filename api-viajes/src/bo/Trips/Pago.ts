@@ -3,7 +3,7 @@ import type { QueryResult, QueryResultRow } from 'pg';
 import type { Database } from '../../database/Database.js';
 import { ErrorNegocio } from '../../errors/ErrorNegocio.js';
 import type { UserContext } from '../../lib/context.js';
-import { ESTADO_PAGO_DW, type EstadoPago } from './estados-pago.js';
+import { ESTADO_PAGO_DW, puedeTransitar, type EstadoPago } from './estados-pago.js';
 import { bind, loadQueryCatalog, requireQuery, type QueryCatalog } from './loader.js';
 
 /**
@@ -50,6 +50,11 @@ export type ListarPagosInput = {
 /** Entrada de `GET_PAYMENT`, `CONFIRM_PAYMENT` y `REJECT_PAYMENT`. */
 export type ObtenerPagoInput = {
   readonly paymentId: string;
+};
+
+/** Entrada de `REJECT_PAYMENT`; `reason` no se persiste. */
+export type RechazarPagoInput = ObtenerPagoInput & {
+  readonly reason?: string;
 };
 
 /** Respuesta paginada de `LIST_MY_PAYMENTS`. */
@@ -233,18 +238,29 @@ export class Pago {
 
   /** `GET_PAYMENT`: detalle propio o `404` (sin revelar existencia ajena). */
   async obtenerPago(params: ObtenerPagoInput): Promise<PaymentItem> {
-    return await this.leerCon(this.db, params.paymentId, this.usuarioId);
+    return aPago(await this.leerFilaCon(this.db, params.paymentId, this.usuarioId));
+  }
+
+  /** `CONFIRM_PAYMENT`: `PENDIENTE → APROBADO` con guarda atómica. */
+  async confirmarPago(params: ObtenerPagoInput): Promise<PaymentItem> {
+    return await this.transicionar(params.paymentId, 'APROBADO');
+  }
+
+  /** `REJECT_PAYMENT`: `PENDIENTE → RECHAZADO`; `reason` solo se devuelve. */
+  async rechazarPago(params: RechazarPagoInput): Promise<PaymentItem> {
+    const item = await this.transicionar(params.paymentId, 'RECHAZADO');
+    return { ...item, reason: params.reason ?? null };
   }
 
   /**
    * Lectura por id con propietario opcional. `null` habilita el alcance
-   * operativo de `014` (acciones de Superusuario/Operador/Soporte, T-026).
+   * operativo de `014` (acciones de Superusuario/Operador/Soporte).
    */
-  private async leerCon(
+  private async leerFilaCon(
     consultador: Consultador,
     paymentId: string,
     pasajeroUsuarioId: string | null,
-  ): Promise<PaymentItem> {
+  ): Promise<PagoRow> {
     const consulta = require('ObtenerPagoPorId');
     const resultado = await consultador.query<PagoRow>(
       consulta.sql,
@@ -252,7 +268,40 @@ export class Pago {
     );
     const fila = resultado.rows[0];
     if (fila === undefined) throw ErrorNegocio.notFound('Pago no encontrado');
-    return aPago(fila);
+    return fila;
+  }
+
+  /**
+   * Cierre de un pago en una sola transacción. La lectura previa usa la
+   * máquina de estados para dar un `409` claro; la guarda definitiva es el
+   * `UPDATE … WHERE estado_pago='PENDIENTE'` (0 filas → carrera → `409`).
+   */
+  private async transicionar(
+    paymentId: string,
+    estado: 'APROBADO' | 'RECHAZADO',
+  ): Promise<PaymentItem> {
+    return await this.db.transaction(async (client) => {
+      const actual = await this.leerFilaCon(client, paymentId, null);
+      if (!puedeTransitar(actual.estado_pago, estado)) {
+        throw ErrorNegocio.conflict('PAYMENT_STATE_CONFLICT');
+      }
+
+      const consulta = require('ActualizarPagoEstado');
+      try {
+        const resultado = await client.query<PagoRow>(
+          consulta.sql,
+          bind(consulta, { paymentId, estado }),
+        );
+        const fila = resultado.rows[0];
+        if (fila === undefined) throw ErrorNegocio.conflict('PAYMENT_STATE_CONFLICT');
+        return aPago(fila);
+      } catch (error) {
+        if (codigoDe(error) === '23505' && restriccionDe(error) === 'uq_pago_viaje_aprobado') {
+          throw ErrorNegocio.conflict('PAYMENT_ALREADY_APPROVED');
+        }
+        throw error;
+      }
+    });
   }
 
   /** Propiedad del viaje: la SQL filtra por el `sub` del JWT → 404 si ajeno. */

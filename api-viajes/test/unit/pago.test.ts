@@ -37,6 +37,9 @@ interface Escenario {
   porId?: Row;
   listado?: Row[];
   total?: number;
+  actualizado?: Row;
+  filasActualizadas?: number;
+  falloUpdate?: unknown;
 }
 
 interface Llamada {
@@ -124,6 +127,12 @@ beforeEach(() => {
         const fila = escenario.insert ?? pagoFila();
         return { rows: [fila], rowCount: 1 };
       }
+      if (sql.includes('UPDATE pago_viaje')) {
+        if (escenario.falloUpdate !== undefined) throw escenario.falloUpdate;
+        const filas = escenario.filasActualizadas ?? 1;
+        const fila = escenario.actualizado ?? pagoFila();
+        return { rows: filas === 0 ? [] : [fila], rowCount: filas };
+      }
       throw new Error(`SQL no previsto en el doble: ${sql.slice(0, 80)}`);
     },
   } as unknown as PoolClient;
@@ -147,6 +156,15 @@ const listar = (
 
 const obtener = (paymentId: string, ctx: UserContext = contexto): Promise<unknown> =>
   new Pago(db, ctx).obtenerPago({ paymentId });
+
+const confirmar = (paymentId: string, ctx: UserContext = contexto): Promise<unknown> =>
+  new Pago(db, ctx).confirmarPago({ paymentId });
+
+const rechazar = (
+  paymentId: string,
+  reason?: string,
+  ctx: UserContext = contexto,
+): Promise<unknown> => new Pago(db, ctx).rechazarPago({ paymentId, reason });
 
 const codigo = (error: unknown): string | undefined =>
   error instanceof ErrorNegocio ? error.code : undefined;
@@ -362,5 +380,96 @@ describe('Trips.Pago.listarMisPagos / obtenerPago (015)', () => {
   it('AC-015: un pago ajeno o inexistente responde 404 sin revelar existencia', async () => {
     const error = await obtener(PAGO).catch((caught: unknown) => caught);
     expect(codigo(error)).toBe('NOT_FOUND');
+  });
+});
+
+describe('Trips.Pago.confirmarPago / rechazarPago (015)', () => {
+  const APROBADO = new Date('2026-11-22T09:00:00.000Z');
+
+  beforeEach(() => {
+    escenario.porId = pagoFila();
+  });
+
+  const update = (): Llamada => llamadas.find((c) => c.sql.includes('UPDATE pago_viaje'))!;
+
+  it('AC-009: confirma con guarda atómica, avanza updated_at y lee con alcance operativo', async () => {
+    escenario.actualizado = pagoFila({ estado_pago: 'APROBADO', updated_at: APROBADO });
+
+    const item = (await confirmar(PAGO)) as { status: string; updatedAt: string };
+
+    expect(item).toMatchObject({ status: 'APPROVED', updatedAt: APROBADO.toISOString() });
+    expect(transacciones).toBe(1);
+    expect(update().params).toEqual([PAGO, 'APROBADO']);
+    expect(llamadas.find((c) => c.sql.includes('p.id = $1'))!.params).toEqual([PAGO, null]);
+  });
+
+  it('AC-010: un pago ya terminal no puede confirmarse ni rechazarse', async () => {
+    for (const estado of ['APROBADO', 'RECHAZADO']) {
+      llamadas = [];
+      escenario.porId = pagoFila({ estado_pago: estado });
+
+      const error = await confirmar(PAGO).catch((caught: unknown) => caught);
+
+      expect(codigo(error), estado).toBe('CONFLICT');
+      expect(detalle(error), estado).toBe('PAYMENT_STATE_CONFLICT');
+      expect(
+        llamadas.some((c) => c.sql.includes('UPDATE pago_viaje')),
+        estado,
+      ).toBe(false);
+    }
+  });
+
+  it('AC-010: 0 filas en la guarda de estado responde 409 PAYMENT_STATE_CONFLICT', async () => {
+    escenario.filasActualizadas = 0;
+
+    const error = await confirmar(PAGO).catch((caught: unknown) => caught);
+
+    expect(codigo(error)).toBe('CONFLICT');
+    expect(detalle(error)).toBe('PAYMENT_STATE_CONFLICT');
+  });
+
+  it('AC-012: un segundo pago aprobado del viaje responde 409 PAYMENT_ALREADY_APPROVED', async () => {
+    escenario.falloUpdate = pgError('23505', 'uq_pago_viaje_aprobado');
+
+    const error = await confirmar(PAGO).catch((caught: unknown) => caught);
+
+    expect(codigo(error)).toBe('CONFLICT');
+    expect(detalle(error)).toBe('PAYMENT_ALREADY_APPROVED');
+  });
+
+  it('AC-011: rechaza conservando la fila, avanza updated_at y ecoa reason sin persistirlo', async () => {
+    escenario.actualizado = pagoFila({ estado_pago: 'RECHAZADO', updated_at: APROBADO });
+
+    const item = (await rechazar(PAGO, 'Datos incorrectos')) as {
+      status: string;
+      reason: string | null;
+      updatedAt: string;
+    };
+
+    expect(item).toMatchObject({
+      status: 'REJECTED',
+      reason: 'Datos incorrectos',
+      updatedAt: APROBADO.toISOString(),
+    });
+    expect(update().params).toEqual([PAGO, 'RECHAZADO']);
+    expect(JSON.stringify(update().params)).not.toContain('Datos incorrectos');
+    expect(llamadas.some((c) => /DELETE/.test(c.sql))).toBe(false);
+  });
+
+  it('AC-011: sin reason, la respuesta devuelve null', async () => {
+    escenario.actualizado = pagoFila({ estado_pago: 'RECHAZADO' });
+
+    const item = (await rechazar(PAGO)) as { status: string; reason: string | null };
+
+    expect(item).toMatchObject({ status: 'REJECTED', reason: null });
+  });
+
+  it('AC-011: no existe el pago (o la lectura falla) responde 404 antes de actualizar', async () => {
+    escenario.porId = undefined;
+
+    const error = await rechazar(PAGO, 'Motivo').catch((caught: unknown) => caught);
+
+    expect(codigo(error)).toBe('NOT_FOUND');
+    expect(llamadas.some((c) => c.sql.includes('UPDATE pago_viaje'))).toBe(false);
   });
 });
