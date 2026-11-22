@@ -467,6 +467,23 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Código:** `api-viajes/db/migrations/003_pago_idempotency.sql` añade `pago_viaje.idempotency_key varchar(64)` (nullable para el histórico) y el índice único parcial `uq_pago_idempotency`. DDL aditivo, reentrante y solo hacia adelante; no toca `db/init.sql`, `db/schema.dbml` ni `.proto` (Art. 9.5 aprobado).
 - **Verificación:** `pnpm run db:migrate` aplicó `003` y lo registró en `.migraciones-aplicadas` (gitignored); reejecutar la migración no falla y las filas históricas siguen legibles. `format`, `lint` y `typecheck` limpios en `api-viajes`. Siguiente tarea: T-020 (catálogo a 32 sentencias).
 
+## 2026-11-22 — T-019B: corrección del índice de idempotencia (reintentos)
+
+- **Compuerta:** el responsable aprobó el 2026-11-22 una migración DDL nueva
+  (Art. 9.5) al detectar que `003` creó `uq_pago_idempotency … WHERE
+  idempotency_key IS NOT NULL`, incompatible con Q3/AC-013 (reintento con la
+  misma clave tras `RECHAZADO` debía insertar una fila nueva). No se edita la
+  `003` ya aplicada; se registra `T-019B` en `tasks.md` y se actualizan
+  `spec.md`, `plan.md`, `data-model.md` y `contracts/db-migration.md`.
+- **Prueba primero:** `api-viajes/test/integration/migracion-pago-reintentos.test.ts`
+  (nuevo) falló con `ENOENT`; tras crear la migración, **4/4** pruebas pasan
+  contra Neon de desarrollo (ADR-0001).
+- **Código:** `api-viajes/db/migrations/004_pago_idempotency_retry.sql` recrea
+  solo el índice como `WHERE idempotency_key IS NOT NULL AND estado_pago <>
+  'RECHAZADO'`. Sin `ALTER TABLE`, `DELETE` ni cambios de datos. `pnpm run
+  db:migrate` la aplicó y la registró en `.migraciones-aplicadas` (gitignored);
+  reejecutarla no falla.
+
 ## 2026-11-22 — T-020: catálogo SQL de pagos (25 → 32 sentencias)
 
 - **Prueba primero:** se ampliaron `test/unit/loader.test.ts` y `test/unit/queries-escrituras.test.ts`; el loader falló en rojo al no existir las 7 consultas nuevas y la prueba de escrituras detectó que `pago_viaje` aún no estaba en la lista blanca de tablas propias.
