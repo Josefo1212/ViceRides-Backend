@@ -6,6 +6,7 @@ import type { UserContext } from '../../src/lib/context.js';
 const USER_ID = '22222222-2222-4222-8222-222222222222';
 const TRIP_ID = '44444444-4444-4444-8444-444444444444';
 const FECHA = new Date('2026-11-21T12:00:00.000Z');
+const FECHA_CANCEL = new Date('2026-11-21T12:01:00.000Z');
 
 const contexto: UserContext = {
   usuarioId: USER_ID,
@@ -70,6 +71,7 @@ interface Mapa {
   insertarError?: unknown;
   viajes?: Row[];
   total?: number;
+  cancelarFilas?: number;
 }
 
 /** Resolver compartido por las cuatro actions; distingue las consultas por SQL. */
@@ -94,6 +96,17 @@ const resolver =
       return resultado(map.viajes ?? [filaViaje()]);
     }
     if (sql.includes('UPDATE viaje')) {
+      if (map.cancelarFilas === 0) return resultado([]);
+      if (map.viajes !== undefined) {
+        map.viajes = [
+          filaViaje({
+            estado: 'CANCELADO',
+            cancelado_por: 'PASAJERO',
+            fecha_cancelacion: FECHA_CANCEL,
+            updated_at: FECHA_CANCEL,
+          }),
+        ];
+      }
       return resultado([{ id: TRIP_ID }]);
     }
     throw new Error(`SQL no previsto en el doble: ${sql.slice(0, 80)}`);
@@ -284,6 +297,53 @@ describe('Trips.Viaje.listarMisViajes / obtenerViaje (T-007)', () => {
     await expect(nuevaViaje().obtenerViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
       code: 'NOT_FOUND',
       status: 404,
+    });
+  });
+});
+
+describe('Trips.Viaje.cancelarViaje (T-008)', () => {
+  it('AC-011: cancela por UPDATE, sin borrar, con motivo y marcas de tiempo', async () => {
+    mapa.viajes = [filaViaje()];
+    const item = await nuevaViaje().cancelarViaje({ tripId: TRIP_ID });
+
+    expect(item).toMatchObject({
+      id: TRIP_ID,
+      status: 'CANCELLED',
+      cancelledBy: 'PASSENGER',
+      cancelledAt: FECHA_CANCEL.toISOString(),
+      updatedAt: FECHA_CANCEL.toISOString(),
+    });
+    expect(sqlDe('UPDATE viaje')[0]?.params).toEqual([TRIP_ID, USER_ID, 'PASAJERO']);
+    expect(sqlDe('UPDATE viaje')[0]?.sql).toContain('updated_at = now()');
+    expect(calls.some((llamada) => /\bDELETE\b/i.test(llamada.sql))).toBe(false);
+  });
+
+  it('AC-009: un viaje ajeno o inexistente → 404 y sin UPDATE', async () => {
+    mapa.viajes = [];
+    await expect(nuevaViaje().cancelarViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      status: 404,
+    });
+    expect(sqlDe('UPDATE viaje')).toHaveLength(0);
+  });
+
+  it('AC-012: EN_CURSO, COMPLETADO o CANCELADO → 409 sin UPDATE (013 solo SOLICITADO)', async () => {
+    for (const estado of ['EN_CURSO', 'COMPLETADO', 'CANCELADO']) {
+      mapa.viajes = [filaViaje({ estado })];
+      await expect(nuevaViaje().cancelarViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
+        code: 'CONFLICT',
+        status: 409,
+      });
+    }
+    expect(sqlDe('UPDATE viaje')).toHaveLength(0);
+  });
+
+  it('FR-009: la guarda de concurrencia (0 filas) → 409', async () => {
+    mapa.viajes = [filaViaje()];
+    mapa.cancelarFilas = 0;
+    await expect(nuevaViaje().cancelarViaje({ tripId: TRIP_ID })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      status: 409,
     });
   });
 });

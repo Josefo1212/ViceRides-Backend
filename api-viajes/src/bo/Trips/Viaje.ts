@@ -3,6 +3,7 @@ import type { QueryResult, QueryResultRow } from 'pg';
 import type { Database } from '../../database/Database.js';
 import { ErrorNegocio } from '../../errors/ErrorNegocio.js';
 import type { UserContext } from '../../lib/context.js';
+import { puedeTransitar } from './estados.js';
 import { calcularTarifa, type CategoriaTarifa, type Moneda } from './tarifa.js';
 import {
   bind,
@@ -298,6 +299,34 @@ export class Viaje {
 
   /** `GET_TRIP`: detalle propio o `404` (sin revelar existencia ajena). */
   async obtenerViaje(input: ObtenerViajeInput): Promise<TripItem> {
+    return this.leer(input.tripId);
+  }
+
+  /**
+   * `CANCEL_TRIP`: primera transición ejecutable de la máquina
+   * (`SOLICITADO → CANCELADO` por el pasajero). `EN_CURSO → CANCELADO` ya está
+   * declarada pero `013` no la habilita (es de `014`); por eso se exige además
+   * el origen `SOLICITADO`. Nunca `DELETE` (Art. 2.4).
+   */
+  async cancelarViaje(input: ObtenerViajeInput): Promise<TripItem> {
+    const actual = await this.leer(input.tripId);
+    const estado = ESTADO_BD[actual.status];
+    if (estado !== 'SOLICITADO' || !puedeTransitar(estado, 'CANCELADO')) {
+      throw ErrorNegocio.conflict('El viaje no se puede cancelar desde su estado actual');
+    }
+
+    const actualizar = require('ActualizarViajeCancelado');
+    const cancelado = await this.db.query<IdRow>(
+      actualizar.sql,
+      bind(actualizar, {
+        viajeId: input.tripId,
+        pasajeroUsuarioId: this.usuarioId,
+        motivo: 'PASAJERO',
+      }),
+    );
+    if (cancelado.rowCount === 0) {
+      throw ErrorNegocio.conflict('El viaje ya no se puede cancelar');
+    }
     return this.leer(input.tripId);
   }
 
