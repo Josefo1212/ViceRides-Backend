@@ -1,0 +1,296 @@
+import { fileURLToPath } from 'node:url';
+import type { QueryResult, QueryResultRow } from 'pg';
+import type { Database } from '../../database/Database.js';
+import { ErrorNegocio } from '../../errors/ErrorNegocio.js';
+import type { UserContext } from '../../lib/context.js';
+import { calcularTarifa, type CategoriaTarifa, type Moneda } from './tarifa.js';
+import {
+  bind,
+  loadQueryCatalog,
+  requireQuery,
+  type QueryCatalog,
+  type QueryDefinition,
+} from './loader.js';
+
+/**
+ * Catálogo del subsistema, cargado una sola vez al importar el módulo (los BO
+ * reflejables solo reciben `(db, userContext)`, Art. 4.5). En el build, el
+ * `queries.yaml` se copia a `dist/` con la misma ruta relativa.
+ */
+const QUERIES: QueryCatalog = loadQueryCatalog(
+  fileURLToPath(new URL('./queries.yaml', import.meta.url)),
+);
+
+const require = (name: string): QueryDefinition => requireQuery(QUERIES, name);
+
+/** Mínimo común de `Database` y `PoolClient` para consultar. */
+interface Consultador {
+  query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: unknown[],
+  ): Promise<QueryResult<T>>;
+}
+
+type CategoriaApi = 'MOTO' | 'STANDARD' | 'EXECUTIVE';
+type TripStatus = 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+type CancelledBy = 'PASSENGER' | 'DRIVER' | 'SYSTEM';
+type EstadoBd = 'SOLICITADO' | 'EN_CURSO' | 'COMPLETADO' | 'CANCELADO';
+type MotivoBd = 'PASAJERO' | 'CONDUCTOR' | 'SISTEMA';
+
+/** Entrada de `REQUEST_TRIP`. El pasajero NO forma parte de ella (FR-005). */
+export interface SolicitarViajeInput {
+  readonly origenZonaId: number;
+  readonly destinoZonaId: number;
+  readonly categoria?: CategoriaApi;
+  readonly moneda?: Moneda;
+  readonly distanciaKm: number;
+}
+
+/** Entrada de `LIST_MY_TRIPS` (todos los filtros opcionales). */
+export interface ListarMisViajesInput {
+  readonly estado?: TripStatus;
+  readonly page?: number;
+  readonly pageSize?: number;
+}
+
+/** Entrada de `GET_TRIP` y `CANCEL_TRIP`. */
+export interface ObtenerViajeInput {
+  readonly tripId: string;
+}
+
+/** Viaje en la forma del contrato, en inglés `camelCase` (Art. 4.4). */
+export interface TripItem {
+  readonly id: string;
+  readonly passengerUserId: string;
+  readonly driverId: string | null;
+  readonly originZoneId: number;
+  readonly originZone: string;
+  readonly destinationZoneId: number;
+  readonly destinationZone: string;
+  readonly category: CategoriaApi;
+  readonly currency: Moneda;
+  readonly distanceKm: number;
+  readonly baseFare: number;
+  readonly demandMultiplier: number;
+  readonly totalAmount: number;
+  readonly status: TripStatus;
+  readonly cancelledBy: CancelledBy | null;
+  readonly rating: number | null;
+  readonly requestedAt: string;
+  readonly assignedAt: string | null;
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+  readonly cancelledAt: string | null;
+  /** `viaje` no tiene columna `created_at`: equivale a `requestedAt`. */
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** Respuesta de `LIST_MY_TRIPS` (Art. 4.2). */
+export interface ListarMisViajesData {
+  readonly items: TripItem[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly total: number;
+}
+
+interface ViajeRow extends QueryResultRow {
+  id: string;
+  pasajero_usuario_id: string;
+  conductor_id: string | null;
+  origen_zona_id: number;
+  origen_zona: string;
+  destino_zona_id: number;
+  destino_zona: string;
+  categoria_viaje: CategoriaTarifa;
+  moneda: Moneda;
+  distancia_km: string;
+  tarifa_base: string;
+  multiplicador_demanda: string;
+  monto_total: string;
+  estado: EstadoBd;
+  cancelado_por: MotivoBd | null;
+  calificacion_viaje: number | null;
+  fecha_solicitud: Date;
+  fecha_asignacion: Date | null;
+  fecha_inicio: Date | null;
+  fecha_fin: Date | null;
+  fecha_cancelacion: Date | null;
+  updated_at: Date;
+}
+
+interface TotalRow extends QueryResultRow {
+  total: number;
+}
+
+interface IdRow extends QueryResultRow {
+  id: string;
+}
+
+/** Traducciones del contrato (camelCase) a los enums de la BD y viceversa. */
+const CATEGORIA_BD: Readonly<Record<CategoriaApi, CategoriaTarifa>> = Object.freeze({
+  MOTO: 'MOTO',
+  STANDARD: 'ESTANDAR',
+  EXECUTIVE: 'EJECUTIVO',
+});
+const CATEGORIA_API: Readonly<Record<CategoriaTarifa, CategoriaApi>> = Object.freeze({
+  MOTO: 'MOTO',
+  ESTANDAR: 'STANDARD',
+  EJECUTIVO: 'EXECUTIVE',
+});
+const ESTADO_API: Readonly<Record<EstadoBd, TripStatus>> = Object.freeze({
+  SOLICITADO: 'REQUESTED',
+  EN_CURSO: 'IN_PROGRESS',
+  COMPLETADO: 'COMPLETED',
+  CANCELADO: 'CANCELLED',
+});
+const CANCELADO_API: Readonly<Record<MotivoBd, CancelledBy>> = Object.freeze({
+  PASAJERO: 'PASSENGER',
+  CONDUCTOR: 'DRIVER',
+  SISTEMA: 'SYSTEM',
+});
+
+const iso = (fecha: Date): string => fecha.toISOString();
+const isoNula = (fecha: Date | null): string | null => (fecha === null ? null : iso(fecha));
+
+/** Traduce una fila de `viaje` al contrato (Art. 4.4); `numeric` llega como texto. */
+const aTrip = (fila: ViajeRow): TripItem => ({
+  id: fila.id,
+  passengerUserId: fila.pasajero_usuario_id,
+  driverId: fila.conductor_id,
+  originZoneId: fila.origen_zona_id,
+  originZone: fila.origen_zona,
+  destinationZoneId: fila.destino_zona_id,
+  destinationZone: fila.destino_zona,
+  category: CATEGORIA_API[fila.categoria_viaje],
+  currency: fila.moneda,
+  distanceKm: Number(fila.distancia_km),
+  baseFare: Number(fila.tarifa_base),
+  demandMultiplier: Number(fila.multiplicador_demanda),
+  totalAmount: Number(fila.monto_total),
+  status: ESTADO_API[fila.estado],
+  cancelledBy: fila.cancelado_por === null ? null : CANCELADO_API[fila.cancelado_por],
+  rating: fila.calificacion_viaje,
+  requestedAt: iso(fila.fecha_solicitud),
+  assignedAt: isoNula(fila.fecha_asignacion),
+  startedAt: isoNula(fila.fecha_inicio),
+  finishedAt: isoNula(fila.fecha_fin),
+  cancelledAt: isoNula(fila.fecha_cancelacion),
+  createdAt: iso(fila.fecha_solicitud),
+  updatedAt: iso(fila.updated_at),
+});
+
+const firstRow = <T extends QueryResultRow>(result: QueryResult<T>): T => {
+  const row = result.rows[0];
+  if (row === undefined) throw new Error('Se esperaba una fila y no llegó ninguna');
+  return row;
+};
+
+/** Códigos de PostgreSQL que se traducen a errores de dominio (FR-006). */
+const codigoDe = (error: unknown): string | undefined =>
+  typeof error === 'object' && error !== null
+    ? (error as { code?: unknown }).code === undefined
+      ? undefined
+      : String((error as { code?: unknown }).code)
+    : undefined;
+
+/**
+ * BO reflejable del subsistema Trips para la tabla `viaje` (spec 013).
+ *
+ * Constructor `(db, userContext)` y métodos en el prototipo (Art. 4.5). El
+ * pasajero sale **siempre** de `userContext.usuarioId` (sub del JWT, Art. 1.3):
+ * ningún `params` puede ampliar el alcance. Nunca borra filas (Art. 2.4).
+ */
+export class Viaje {
+  private readonly db: Database;
+  private readonly usuarioId: string;
+
+  constructor(db: Database, userContext: UserContext) {
+    this.db = db;
+    this.usuarioId = userContext.usuarioId;
+  }
+
+  /** `REQUEST_TRIP`: alta de la solicitud con tarifa calculada en el servidor. */
+  async solicitarViaje(input: SolicitarViajeInput): Promise<TripItem> {
+    const categoria = input.categoria ?? 'STANDARD';
+    const moneda = input.moneda ?? 'USD';
+
+    await this.exigirZonaActiva(input.origenZonaId);
+    await this.exigirZonaActiva(input.destinoZonaId);
+    await this.exigirSinViajeActivo();
+
+    const demandar = require('ContarSolicitudesPorZona');
+    const conteo = await this.db.query<TotalRow>(demandar.sql, bind(demandar, { zonaId: input.origenZonaId }));
+    const tarifa = calcularTarifa({
+      categoria: CATEGORIA_BD[categoria],
+      moneda,
+      distanciaKm: input.distanciaKm,
+      solicitudesEnZona: conteo.rows[0]?.total ?? 0,
+    });
+
+    try {
+      const insertar = require('InsertarViaje');
+      const creado = await this.db.query<IdRow>(
+        insertar.sql,
+        bind(insertar, {
+          pasajeroUsuarioId: this.usuarioId,
+          origenZonaId: input.origenZonaId,
+          destinoZonaId: input.destinoZonaId,
+          categoria: CATEGORIA_BD[categoria],
+          moneda,
+          distanciaKm: input.distanciaKm,
+          tarifaBase: tarifa.tarifaBase,
+          multiplicadorDemanda: tarifa.multiplicadorDemanda,
+          montoTotal: tarifa.montoTotal,
+        }),
+      );
+      return await this.leer(firstRow(creado).id);
+    } catch (error) {
+      if (error instanceof ErrorNegocio) throw error;
+      const codigo = codigoDe(error);
+      if (codigo === '23503') throw ErrorNegocio.notFound('El pasajero o la zona no existe');
+      if (codigo === '23505') throw ErrorNegocio.conflict('El pasajero ya tiene un viaje activo');
+      throw error;
+    }
+  }
+
+  /** Zona existente y activa, o `404`/`409` (FR-005, FR-006). */
+  private async exigirZonaActiva(zonaId: number): Promise<void> {
+    const query = require('ObtenerZonaPorId');
+    const resultado = await this.db.query<{ activo: boolean }>(
+      query.sql,
+      bind(query, { zonaId }),
+    );
+    const fila = resultado.rows[0];
+    if (fila === undefined) throw ErrorNegocio.notFound('La zona indicada no existe');
+    if (fila.activo === false) throw ErrorNegocio.conflict('La zona indicada está inactiva');
+  }
+
+  /** Sin viaje `SOLICITADO`/`EN_CURSO` del pasajero del JWT, o `409` (FR-006). */
+  private async exigirSinViajeActivo(): Promise<void> {
+    const query = require('ExisteViajeActivoPasajero');
+    const resultado = await this.db.query<IdRow>(
+      query.sql,
+      bind(query, { pasajeroUsuarioId: this.usuarioId }),
+    );
+    if (resultado.rowCount !== 0) {
+      throw ErrorNegocio.conflict('El pasajero ya tiene un viaje activo');
+    }
+  }
+
+  /** Viaje propio por id o `404` (la propiedad va en el `WHERE`, FR-008). */
+  private async leer(tripId: string): Promise<TripItem> {
+    return this.leerCon(this.db, tripId);
+  }
+
+  private async leerCon(cliente: Consultador, tripId: string): Promise<TripItem> {
+    const query = require('ObtenerViajePorId');
+    const resultado = await cliente.query<ViajeRow>(
+      query.sql,
+      bind(query, { viajeId: tripId, pasajeroUsuarioId: this.usuarioId }),
+    );
+    const fila = resultado.rows[0];
+    if (fila === undefined) throw ErrorNegocio.notFound('Viaje no encontrado');
+    return aTrip(fila);
+  }
+}
