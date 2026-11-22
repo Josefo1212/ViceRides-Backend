@@ -41,6 +41,25 @@ export interface CrearPagoInput {
   readonly referencia?: string;
 }
 
+/** Entrada de `LIST_MY_PAYMENTS`; Zod ya aplica los defaults en la frontera. */
+export type ListarPagosInput = {
+  readonly page?: number;
+  readonly pageSize?: number;
+};
+
+/** Entrada de `GET_PAYMENT`, `CONFIRM_PAYMENT` y `REJECT_PAYMENT`. */
+export type ObtenerPagoInput = {
+  readonly paymentId: string;
+};
+
+/** Respuesta paginada de `LIST_MY_PAYMENTS`. */
+export type PagoPage = {
+  readonly items: PaymentItem[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly total: number;
+};
+
 /** Pago en la forma del contrato HTTP, en inglés `camelCase` (Art. 4.4). */
 export interface PaymentItem {
   readonly id: string;
@@ -180,6 +199,60 @@ export class Pago {
         throw error;
       }
     });
+  }
+
+  /** `LIST_MY_PAYMENTS`: solo los pagos del `sub` del JWT, paginados. */
+  async listarMisPagos(params: ListarPagosInput = {}): Promise<PagoPage> {
+    const page = params.page ?? 1;
+    const pageSize = params.pageSize ?? 20;
+    const listado = require('ListarPagosPasajero');
+    const conteo = require('ContarPagosPasajero');
+
+    const [filas, total] = await Promise.all([
+      this.db.query<PagoRow>(
+        listado.sql,
+        bind(listado, {
+          pasajeroUsuarioId: this.usuarioId,
+          limite: pageSize,
+          desplazamiento: (page - 1) * pageSize,
+        }),
+      ),
+      this.db.query<{ total: number }>(
+        conteo.sql,
+        bind(conteo, { pasajeroUsuarioId: this.usuarioId }),
+      ),
+    ]);
+
+    return {
+      items: filas.rows.map(aPago),
+      page,
+      pageSize,
+      total: Number(total.rows[0]?.total ?? 0),
+    };
+  }
+
+  /** `GET_PAYMENT`: detalle propio o `404` (sin revelar existencia ajena). */
+  async obtenerPago(params: ObtenerPagoInput): Promise<PaymentItem> {
+    return await this.leerCon(this.db, params.paymentId, this.usuarioId);
+  }
+
+  /**
+   * Lectura por id con propietario opcional. `null` habilita el alcance
+   * operativo de `014` (acciones de Superusuario/Operador/Soporte, T-026).
+   */
+  private async leerCon(
+    consultador: Consultador,
+    paymentId: string,
+    pasajeroUsuarioId: string | null,
+  ): Promise<PaymentItem> {
+    const consulta = require('ObtenerPagoPorId');
+    const resultado = await consultador.query<PagoRow>(
+      consulta.sql,
+      bind(consulta, { paymentId, pasajeroUsuarioId }),
+    );
+    const fila = resultado.rows[0];
+    if (fila === undefined) throw ErrorNegocio.notFound('Pago no encontrado');
+    return aPago(fila);
   }
 
   /** Propiedad del viaje: la SQL filtra por el `sub` del JWT → 404 si ajeno. */

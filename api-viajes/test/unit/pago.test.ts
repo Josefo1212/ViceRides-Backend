@@ -34,6 +34,9 @@ interface Escenario {
   porClave?: (Row | undefined)[];
   insert?: Row;
   falloInsert?: unknown;
+  porId?: Row;
+  listado?: Row[];
+  total?: number;
 }
 
 interface Llamada {
@@ -96,6 +99,18 @@ beforeEach(() => {
             : undefined;
         return { rows: fila === undefined ? [] : [fila], rowCount: fila === undefined ? 0 : 1 };
       }
+      if (sql.includes('FROM pago_viaje p') && sql.includes('p.id = $1')) {
+        const fila = escenario.porId;
+        return { rows: fila === undefined ? [] : [fila], rowCount: fila === undefined ? 0 : 1 };
+      }
+      if (sql.includes('ORDER BY p.fecha_pago DESC')) {
+        const filas = escenario.listado ?? [];
+        return { rows: filas, rowCount: filas.length };
+      }
+      if (sql.includes('count(*)')) {
+        const total = escenario.total ?? 0;
+        return { rows: [{ total }], rowCount: 1 };
+      }
       if (sql.includes('FROM viaje v')) {
         const fila = escenario.viaje;
         return { rows: fila === undefined ? [] : [fila], rowCount: fila === undefined ? 0 : 1 };
@@ -114,6 +129,7 @@ beforeEach(() => {
   } as unknown as PoolClient;
 
   db = {
+    query: client.query,
     transaction: async (run: (client: PoolClient) => Promise<unknown>) => {
       transacciones++;
       return await run(client);
@@ -123,6 +139,14 @@ beforeEach(() => {
 
 const crear = (input: CrearPagoInput = pagoValido, ctx: UserContext = contexto): Promise<unknown> =>
   new Pago(db, ctx).crearPago(input);
+
+const listar = (
+  params: Record<string, unknown> = {},
+  ctx: UserContext = contexto,
+): Promise<unknown> => new Pago(db, ctx).listarMisPagos(params);
+
+const obtener = (paymentId: string, ctx: UserContext = contexto): Promise<unknown> =>
+  new Pago(db, ctx).obtenerPago({ paymentId });
 
 const codigo = (error: unknown): string | undefined =>
   error instanceof ErrorNegocio ? error.code : undefined;
@@ -286,5 +310,57 @@ describe('Trips.Pago.crearPago (015)', () => {
     expect(codigo(error)).toBe('BAD_REQUEST');
     expect(detalle(error)).toBe('PAYMENT_IDEMPOTENCY_REQUIRED');
     expect(transacciones).toBe(0);
+  });
+});
+
+describe('Trips.Pago.listarMisPagos / obtenerPago (015)', () => {
+  it('AC-014: lista solo propios, pagina y usa el total de la consulta de conteo', async () => {
+    escenario.listado = [pagoFila(), pagoFila({ id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' })];
+    escenario.total = 7;
+
+    const page = (await listar({ page: 2, pageSize: 3 })) as {
+      items: { id: string }[];
+      page: number;
+      pageSize: number;
+      total: number;
+    };
+
+    expect(page).toMatchObject({ page: 2, pageSize: 3, total: 7 });
+    expect(page.items.map((item) => item.id)).toEqual([
+      PAGO,
+      'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    ]);
+    const listado = llamadas.find((c) => c.sql.includes('ORDER BY p.fecha_pago DESC'))!;
+    expect(listado.params).toEqual([USUARIO, 3, 3]);
+    const conteo = llamadas.find((c) => c.sql.includes('count(*)'))!;
+    expect(conteo.params).toEqual([USUARIO]);
+  });
+
+  it('AC-014: aplica page=1 y pageSize=20 por omisión', async () => {
+    escenario.listado = [];
+    escenario.total = 0;
+
+    const page = (await listar()) as { page: number; pageSize: number; total: number };
+
+    expect(page).toMatchObject({ page: 1, pageSize: 20, total: 0 });
+    expect(llamadas.find((c) => c.sql.includes('ORDER BY p.fecha_pago DESC'))!.params).toEqual([
+      USUARIO,
+      20,
+      0,
+    ]);
+  });
+
+  it('AC-015: el detalle propio se mapea a PaymentItem y filtra por el JWT', async () => {
+    escenario.porId = pagoFila();
+
+    const item = (await obtener(PAGO)) as { id: string; tripId: string; status: string };
+
+    expect(item).toMatchObject({ id: PAGO, tripId: VIAJE, status: 'PENDING' });
+    expect(llamadas.find((c) => c.sql.includes('p.id = $1'))!.params).toEqual([PAGO, USUARIO]);
+  });
+
+  it('AC-015: un pago ajeno o inexistente responde 404 sin revelar existencia', async () => {
+    const error = await obtener(PAGO).catch((caught: unknown) => caught);
+    expect(codigo(error)).toBe('NOT_FOUND');
   });
 });
