@@ -460,3 +460,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - El responsable aprobó el Plan y la decisión de `ErrorCode` (tokens en `detail`, sin miembros nuevos). `plan.md`, `data-model.md` y `contracts/` quedan marcados como aprobados.
 - **`api-viajes/specs/015-pagos/tasks.md` creado** (gitignored): 14 tareas **T-019…T-032**, todas sin marcar, en 4 fases (A migración/catálogo/estado/HTTP, B BO `Pago`, C RBAC+integración, D documentación y cierre). Regla de un commit por tarea, prueba primero por `AC-xxx` y methods del BO en el prototipo.
 - Áncoras de ejecución: T-019 DDL `003`, T-020 catálogo a 32 sentencias, T-024 `crearPago`, T-027 DML `011`, T-030 recarga a 41/115, T-032 cierre. Aún no se ha escrito código de producción: siguiente paso es T-019, empezando por la prueba que falla.
+
+## 2026-11-22 — T-019: migración DDL de idempotencia de pagos
+
+- **Prueba primero:** `api-viajes/test/integration/migracion-pago.test.ts` (nuevo) falló con `ENOENT` al no existir la migración; tras crearla, **5/5** pruebas pasan contra Neon de desarrollo (ADR-0001).
+- **Código:** `api-viajes/db/migrations/003_pago_idempotency.sql` añade `pago_viaje.idempotency_key varchar(64)` (nullable para el histórico) y el índice único parcial `uq_pago_idempotency`. DDL aditivo, reentrante y solo hacia adelante; no toca `db/init.sql`, `db/schema.dbml` ni `.proto` (Art. 9.5 aprobado).
+- **Verificación:** `pnpm run db:migrate` aplicó `003` y lo registró en `.migraciones-aplicadas` (gitignored); reejecutar la migración no falla y las filas históricas siguen legibles. `format`, `lint` y `typecheck` limpios en `api-viajes`. Siguiente tarea: T-020 (catálogo a 32 sentencias).
