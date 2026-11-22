@@ -356,3 +356,92 @@ ActualizarViajeCanceladoPor:
       AND zo.id = v.origen_zona_id
       AND zd.id = v.destino_zona_id
     RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona
+
+ObtenerViajeParaPago:
+  description: 'Viaje COMPLETADO del pasajero; importe y moneda para el pago (015)'
+  params: [viajeId, pasajeroUsuarioId]
+  sql: >-
+    SELECT v.id, v.monto_total, v.moneda
+    FROM viaje v
+    WHERE v.id = $1::uuid
+      AND v.pasajero_usuario_id = $2::uuid
+      AND v.estado = 'COMPLETADO'
+    LIMIT 1
+
+ObtenerPagoPorIdempotencia:
+  description: 'Pago existente por clave de idempotencia; incluye al propietario (015)'
+  params: [idempotencyKey]
+  sql: >-
+    SELECT p.id, p.viaje_id, p.metodo_pago, p.moneda, p.tasa_cambio,
+           p.referencia, p.monto_pagado, p.estado_pago, p.fecha_pago,
+           p.created_at, p.updated_at, p.idempotency_key,
+           v.pasajero_usuario_id
+    FROM pago_viaje p
+    JOIN viaje v ON v.id = p.viaje_id
+    WHERE p.idempotency_key = $1
+    LIMIT 1
+
+InsertarPago:
+  description: 'Alta en PENDIENTE; importe/moneda del viaje y clave de idempotencia (015)'
+  params: [viajeId, metodo, moneda, tasaCambio, referencia, montoPagado, idempotencyKey]
+  sql: >-
+    INSERT INTO pago_viaje (
+      viaje_id, metodo_pago, moneda, tasa_cambio, referencia,
+      monto_pagado, estado_pago, idempotency_key
+    )
+    VALUES (
+      $1::uuid, $2::metodo_pago_enum, $3::moneda_enum, $4::numeric,
+      $5, $6::numeric, 'PENDIENTE', $7
+    )
+    RETURNING id, viaje_id, metodo_pago, moneda, tasa_cambio, referencia,
+              monto_pagado, estado_pago, fecha_pago, created_at, updated_at,
+              idempotency_key
+
+ObtenerPagoPorId:
+  description: 'Detalle de pago propio; Superusuario pasa NULL como propietario (015)'
+  params: [paymentId, pasajeroUsuarioId]
+  sql: >-
+    SELECT p.id, p.viaje_id, p.metodo_pago, p.moneda, p.tasa_cambio,
+           p.referencia, p.monto_pagado, p.estado_pago, p.fecha_pago,
+           p.created_at, p.updated_at, p.idempotency_key,
+           v.pasajero_usuario_id
+    FROM pago_viaje p
+    JOIN viaje v ON v.id = p.viaje_id
+    WHERE p.id = $1::uuid
+      AND ($2::uuid IS NULL OR v.pasajero_usuario_id = $2::uuid)
+    LIMIT 1
+
+ListarPagosPasajero:
+  description: 'Pagos del pasajero del JWT, ordenados por fecha y paginados (015)'
+  params: [pasajeroUsuarioId, limite, desplazamiento]
+  sql: >-
+    SELECT p.id, p.viaje_id, p.metodo_pago, p.moneda, p.tasa_cambio,
+           p.referencia, p.monto_pagado, p.estado_pago, p.fecha_pago,
+           p.created_at, p.updated_at, p.idempotency_key
+    FROM pago_viaje p
+    JOIN viaje v ON v.id = p.viaje_id
+    WHERE v.pasajero_usuario_id = $1::uuid
+    ORDER BY p.fecha_pago DESC, p.id DESC
+    LIMIT $2 OFFSET $3
+
+ContarPagosPasajero:
+  description: 'Total de pagos del pasajero con el mismo filtro del listado (015)'
+  params: [pasajeroUsuarioId]
+  sql: >-
+    SELECT count(*)::int AS total
+    FROM pago_viaje p
+    JOIN viaje v ON v.id = p.viaje_id
+    WHERE v.pasajero_usuario_id = $1::uuid
+
+ActualizarPagoEstado:
+  description: 'PENDIENTE a APROBADO|RECHAZADO; guarda de estado y marca de agua (015)'
+  params: [paymentId, estado]
+  sql: >-
+    UPDATE pago_viaje
+    SET estado_pago = $2::estado_pago_enum,
+        updated_at = now()
+    WHERE id = $1::uuid
+      AND estado_pago = 'PENDIENTE'
+    RETURNING id, viaje_id, metodo_pago, moneda, tasa_cambio, referencia,
+              monto_pagado, estado_pago, fecha_pago, created_at, updated_at,
+              idempotency_key

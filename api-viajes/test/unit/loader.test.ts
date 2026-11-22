@@ -98,7 +98,7 @@ describe('bo/Fleet/loader', () => {
 });
 
 describe('bo/Trips/queries.yaml', () => {
-  it('FR-002: es válido y contiene las 25 consultas de Trips (011 + 013 + 014)', () => {
+  it('FR-002: es válido y contiene las 32 consultas de Trips (011 + 013 + 014 + 015)', () => {
     const catalog = loadQueryCatalog(TRIPS_QUERIES);
     expect(Object.keys(catalog)).toEqual(
       expect.arrayContaining([
@@ -127,9 +127,16 @@ describe('bo/Trips/queries.yaml', () => {
         'IniciarViaje',
         'FinalizarViaje',
         'ActualizarViajeCanceladoPor',
+        'ObtenerViajeParaPago',
+        'ObtenerPagoPorIdempotencia',
+        'InsertarPago',
+        'ObtenerPagoPorId',
+        'ListarPagosPasajero',
+        'ContarPagosPasajero',
+        'ActualizarPagoEstado',
       ]),
     );
-    expect(Object.keys(catalog)).toHaveLength(25);
+    expect(Object.keys(catalog)).toHaveLength(32);
   });
 
   it('FR-002: los filtros opcionales usan casts de enum y la cancelación avanza updated_at', () => {
@@ -186,6 +193,41 @@ describe('bo/Trips/queries.yaml', () => {
     expect(catalog.ListarViajesConductor?.sql).toContain('$2::estado_viaje_enum IS NULL');
     expect(catalog.ContarViajesConductor?.params).toEqual(['conductorId', 'estado']);
     expect(catalog.ObtenerViajeParaConductor?.params).toEqual(['viajeId', 'conductorId']);
+  });
+
+  it('AC-017/AC-021: las consultas de pago filtran por propietario, usan casts y avanzan updated_at', () => {
+    const catalog = loadQueryCatalog(TRIPS_QUERIES);
+    expect(catalog.ObtenerViajeParaPago?.params).toEqual(['viajeId', 'pasajeroUsuarioId']);
+    expect(catalog.ObtenerViajeParaPago?.sql).toContain("estado = 'COMPLETADO'");
+    expect(catalog.ObtenerPagoPorIdempotencia?.params).toEqual(['idempotencyKey']);
+    expect(catalog.ObtenerPagoPorIdempotencia?.sql).toContain('JOIN viaje');
+    expect(catalog.InsertarPago?.params).toEqual([
+      'viajeId',
+      'metodo',
+      'moneda',
+      'tasaCambio',
+      'referencia',
+      'montoPagado',
+      'idempotencyKey',
+    ]);
+    expect(catalog.InsertarPago?.sql).toContain('$2::metodo_pago_enum');
+    expect(catalog.InsertarPago?.sql).toContain('$3::moneda_enum');
+    expect(catalog.InsertarPago?.sql).toContain('idempotency_key');
+    expect(catalog.InsertarPago?.sql).toContain("'PENDIENTE'");
+    expect(catalog.ObtenerPagoPorId?.sql).toContain('$2::uuid IS NULL');
+    expect(catalog.ListarPagosPasajero?.params).toEqual([
+      'pasajeroUsuarioId',
+      'limite',
+      'desplazamiento',
+    ]);
+    expect(catalog.ListarPagosPasajero?.sql).toContain('ORDER BY p.fecha_pago DESC, p.id DESC');
+    expect(catalog.ContarPagosPasajero?.params).toEqual(['pasajeroUsuarioId']);
+    expect(catalog.ActualizarPagoEstado?.params).toEqual(['paymentId', 'estado']);
+    expect(catalog.ActualizarPagoEstado?.sql).toContain("estado_pago = 'PENDIENTE'");
+    expect(catalog.ActualizarPagoEstado?.sql).toContain('updated_at = now()');
+    for (const nombre of ['InsertarPago', 'ActualizarPagoEstado']) {
+      expect(catalog[nombre]?.sql.toUpperCase(), nombre).not.toContain('DELETE');
+    }
   });
 });
 

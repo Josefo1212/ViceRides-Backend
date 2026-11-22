@@ -466,3 +466,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Prueba primero:** `api-viajes/test/integration/migracion-pago.test.ts` (nuevo) falló con `ENOENT` al no existir la migración; tras crearla, **5/5** pruebas pasan contra Neon de desarrollo (ADR-0001).
 - **Código:** `api-viajes/db/migrations/003_pago_idempotency.sql` añade `pago_viaje.idempotency_key varchar(64)` (nullable para el histórico) y el índice único parcial `uq_pago_idempotency`. DDL aditivo, reentrante y solo hacia adelante; no toca `db/init.sql`, `db/schema.dbml` ni `.proto` (Art. 9.5 aprobado).
 - **Verificación:** `pnpm run db:migrate` aplicó `003` y lo registró en `.migraciones-aplicadas` (gitignored); reejecutar la migración no falla y las filas históricas siguen legibles. `format`, `lint` y `typecheck` limpios en `api-viajes`. Siguiente tarea: T-020 (catálogo a 32 sentencias).
+
+## 2026-11-22 — T-020: catálogo SQL de pagos (25 → 32 sentencias)
+
+- **Prueba primero:** se ampliaron `test/unit/loader.test.ts` y `test/unit/queries-escrituras.test.ts`; el loader falló en rojo al no existir las 7 consultas nuevas y la prueba de escrituras detectó que `pago_viaje` aún no estaba en la lista blanca de tablas propias.
+- **Código:** `src/bo/Trips/queries.yaml` pasa de 25 a 32 sentencias: `ObtenerViajeParaPago`, `ObtenerPagoPorIdempotencia`, `InsertarPago`, `ObtenerPagoPorId`, `ListarPagosPasajero`, `ContarPagosPasajero` y `ActualizarPagoEstado`. Todas parametrizadas, filtran por propietario (o `NULL` para Superusuario), usan casts de enum/numéricos, avanzan `updated_at` y jamás borran filas (Art. 2.5, 8.1, 9.5).
+- **Verificación:** 191/191 pruebas unitarias, 45 compilaciones SQL contra Neon de desarrollo y `format`/`lint`/`typecheck` limpios. Siguiente tarea: T-021 (máquina de estados de pago).

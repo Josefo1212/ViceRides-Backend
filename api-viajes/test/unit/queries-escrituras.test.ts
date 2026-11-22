@@ -35,15 +35,15 @@ const tablasEscritas = (sql: string): string[] => {
 };
 
 /**
- * FR-016/AC-017 (Art. 1.3): `api-viajes` solo escribe sus tablas (`zona` y
- * `viaje`). `ciudad`/`entidad_federal` y las tablas de identidad/RBAC nunca se
+ * FR-016/AC-017 (Art. 1.3): `api-viajes` solo escribe sus tablas (`zona`,
+ * `viaje` y `pago_viaje`). `ciudad`/`entidad_federal` y las de identidad/RBAC nunca se
  * escriben; la cancelación es un `UPDATE`, jamás un `DELETE` (Art. 2.4).
  */
 describe('bo/Trips/queries.yaml — escrituras', () => {
   const catalog = loadQueryCatalog(QUERIES);
-  const PROPIAS = ['zona', 'viaje'];
+  const PROPIAS = ['zona', 'viaje', 'pago_viaje'];
 
-  it('solo escribe `zona` y `viaje`', () => {
+  it('solo escribe `zona`, `viaje` y `pago_viaje`', () => {
     for (const [name, definition] of Object.entries(catalog)) {
       for (const destino of tablasEscritas(definition.sql)) {
         expect(PROPIAS, `${name} escribe en "${destino}"`).toContain(destino);
@@ -83,6 +83,11 @@ describe('bo/Trips/queries.yaml — escrituras', () => {
       expect(definition.sql).not.toMatch(/\bUPDATE\s+(?:conductor|vehiculo)\b/i);
       expect(definition.sql).not.toMatch(/SET\s+disponible\b/i);
     }
+  });
+
+  it('AC-020: las escrituras de pago son INSERT/UPDATE de pago_viaje, jamás DELETE', () => {
+    expect(tablasEscritas(catalog.InsertarPago?.sql ?? '')).toEqual(['pago_viaje']);
+    expect(tablasEscritas(catalog.ActualizarPagoEstado?.sql ?? '')).toEqual(['pago_viaje']);
   });
 
   it('AC-018: el catálogo de Trips no lee identidad ni tablas de RBAC', () => {
