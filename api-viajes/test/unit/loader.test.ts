@@ -98,7 +98,7 @@ describe('bo/Fleet/loader', () => {
 });
 
 describe('bo/Trips/queries.yaml', () => {
-  it('FR-002: es válido y contiene las 32 consultas de Trips (011 + 013 + 014 + 015)', () => {
+  it('FR-002: es válido y contiene las 38 consultas de Trips (011 + 013 + 014 + 015 + 016)', () => {
     const catalog = loadQueryCatalog(TRIPS_QUERIES);
     expect(Object.keys(catalog)).toEqual(
       expect.arrayContaining([
@@ -134,9 +134,15 @@ describe('bo/Trips/queries.yaml', () => {
         'ListarPagosPasajero',
         'ContarPagosPasajero',
         'ActualizarPagoEstado',
+        'ObtenerViajeParaCalificacion',
+        'ActualizarCalificacionViaje',
+        'BloquearConductor',
+        'ActualizarConductorCalificacion',
+        'ListarCalificacionesPasajero',
+        'ContarCalificacionesPasajero',
       ]),
     );
-    expect(Object.keys(catalog)).toHaveLength(32);
+    expect(Object.keys(catalog)).toHaveLength(38);
   });
 
   it('FR-002: los filtros opcionales usan casts de enum y la cancelación avanza updated_at', () => {
@@ -227,6 +233,56 @@ describe('bo/Trips/queries.yaml', () => {
     expect(catalog.ActualizarPagoEstado?.sql).toContain('updated_at = now()');
     for (const nombre of ['InsertarPago', 'ActualizarPagoEstado']) {
       expect(catalog[nombre]?.sql.toUpperCase(), nombre).not.toContain('DELETE');
+    }
+  });
+
+  it('AC-014: las 6 consultas de calificación filtran por propietario, bloquean la caché y avanzan updated_at', () => {
+    const catalog = loadQueryCatalog(TRIPS_QUERIES);
+    expect(catalog.ObtenerViajeParaCalificacion?.params).toEqual(['viajeId', 'pasajeroUsuarioId']);
+    expect(catalog.ObtenerViajeParaCalificacion?.sql).toContain('v.id = $1::uuid');
+    expect(catalog.ObtenerViajeParaCalificacion?.sql).toContain('v.pasajero_usuario_id = $2::uuid');
+    expect(catalog.ActualizarCalificacionViaje?.params).toEqual([
+      'viajeId',
+      'nota',
+      'pasajeroUsuarioId',
+      'conductorId',
+    ]);
+    expect(catalog.ActualizarCalificacionViaje?.sql).toContain('calificacion_viaje IS NULL');
+    expect(catalog.ActualizarCalificacionViaje?.sql).toContain("estado = 'COMPLETADO'");
+    expect(catalog.ActualizarCalificacionViaje?.sql).toContain('RETURNING');
+    expect(catalog.BloquearConductor?.params).toEqual(['conductorId']);
+    expect(catalog.BloquearConductor?.sql).toContain('FOR UPDATE');
+    expect(catalog.ActualizarConductorCalificacion?.params).toEqual([
+      'conductorId',
+      'suma',
+      'total',
+      'promedio',
+    ]);
+    expect(catalog.ActualizarConductorCalificacion?.sql).toContain('$4::numeric');
+    expect(catalog.ListarCalificacionesPasajero?.params).toEqual([
+      'pasajeroUsuarioId',
+      'limite',
+      'desplazamiento',
+    ]);
+    expect(catalog.ListarCalificacionesPasajero?.sql).toContain('calificacion_viaje IS NOT NULL');
+    expect(catalog.ListarCalificacionesPasajero?.sql).toContain(
+      'ORDER BY v.updated_at DESC, v.id DESC',
+    );
+    expect(catalog.ContarCalificacionesPasajero?.params).toEqual(['pasajeroUsuarioId']);
+    for (const nombre of ['ActualizarCalificacionViaje', 'ActualizarConductorCalificacion']) {
+      expect(catalog[nombre]?.sql.toUpperCase(), nombre).not.toContain('DELETE');
+      expect(catalog[nombre]?.sql, nombre).toContain('updated_at = now()');
+    }
+    for (const nombre of [
+      'ObtenerViajeParaCalificacion',
+      'ActualizarCalificacionViaje',
+      'BloquearConductor',
+      'ActualizarConductorCalificacion',
+      'ListarCalificacionesPasajero',
+      'ContarCalificacionesPasajero',
+    ]) {
+      expect(catalog[nombre]?.sql.toUpperCase(), nombre).not.toContain('FROM PERSONA');
+      expect(catalog[nombre]?.sql.toUpperCase(), nombre).not.toContain('FROM USUARIO');
     }
   });
 });

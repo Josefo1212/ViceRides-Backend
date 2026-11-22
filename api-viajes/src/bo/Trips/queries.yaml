@@ -240,10 +240,11 @@ BuscarConductoresCercanos:
     LIMIT 50
 
 ObtenerConductorPorId:
-  description: 'Verificación final del candidato antes de asignar'
+  description: 'Verificación final del candidato antes de asignar; incluye la caché de calificaciones (016)'
   params: [conductorId]
   sql: >-
-    SELECT id, activo, disponible
+    SELECT id, activo, disponible, suma_calificaciones, total_calificaciones,
+           calificacion_promedio, updated_at
     FROM conductor
     WHERE id = $1::uuid
     LIMIT 1
@@ -446,3 +447,74 @@ ActualizarPagoEstado:
     RETURNING id, viaje_id, metodo_pago, moneda, tasa_cambio, referencia,
               monto_pagado, estado_pago, fecha_pago, created_at, updated_at,
               idempotency_key
+
+ObtenerViajeParaCalificacion:
+  description: 'Viaje del pasajero del JWT; distingue propiedad, estado y nota previa (016)'
+  params: [viajeId, pasajeroUsuarioId]
+  sql: >-
+    SELECT v.id, v.conductor_id, v.estado, v.calificacion_viaje
+    FROM viaje v
+    WHERE v.id = $1::uuid
+      AND v.pasajero_usuario_id = $2::uuid
+    LIMIT 1
+
+ActualizarCalificacionViaje:
+  description: 'Nota terminal del viaje; guarda de propiedad, estado y unicidad (016)'
+  params: [viajeId, nota, pasajeroUsuarioId, conductorId]
+  sql: >-
+    UPDATE viaje
+    SET calificacion_viaje = $2::smallint,
+        updated_at = now()
+    WHERE id = $1::uuid
+      AND pasajero_usuario_id = $3::uuid
+      AND conductor_id = $4::uuid
+      AND estado = 'COMPLETADO'
+      AND calificacion_viaje IS NULL
+    RETURNING id, calificacion_viaje, conductor_id, updated_at
+
+BloquearConductor:
+  description: 'Caché del conductor bloqueada para recalcular la nota en la misma transacción (016)'
+  params: [conductorId]
+  sql: >-
+    SELECT id, suma_calificaciones, total_calificaciones,
+           calificacion_promedio, updated_at
+    FROM conductor
+    WHERE id = $1::uuid
+    FOR UPDATE
+
+ActualizarConductorCalificacion:
+  description: 'Caché derivada del conductor con marca de agua (016)'
+  params: [conductorId, suma, total, promedio]
+  sql: >-
+    UPDATE conductor
+    SET suma_calificaciones = $2::int,
+        total_calificaciones = $3::int,
+        calificacion_promedio = $4::numeric,
+        updated_at = now()
+    WHERE id = $1::uuid
+    RETURNING id, suma_calificaciones, total_calificaciones,
+              calificacion_promedio, updated_at
+
+ListarCalificacionesPasajero:
+  description: 'Notas propias paginadas por marca de agua, con las zonas del viaje (016)'
+  params: [pasajeroUsuarioId, limite, desplazamiento]
+  sql: >-
+    SELECT v.id, v.calificacion_viaje, v.conductor_id, v.updated_at,
+           zo.nombre AS origen_zona, zd.nombre AS destino_zona,
+           v.fecha_solicitud, v.fecha_fin
+    FROM viaje v
+    JOIN zona zo ON zo.id = v.origen_zona_id
+    JOIN zona zd ON zd.id = v.destino_zona_id
+    WHERE v.pasajero_usuario_id = $1::uuid
+      AND v.calificacion_viaje IS NOT NULL
+    ORDER BY v.updated_at DESC, v.id DESC
+    LIMIT $2 OFFSET $3
+
+ContarCalificacionesPasajero:
+  description: 'Total de notas propias con el mismo filtro del listado (016)'
+  params: [pasajeroUsuarioId]
+  sql: >-
+    SELECT count(*)::int AS total
+    FROM viaje v
+    WHERE v.pasajero_usuario_id = $1::uuid
+      AND v.calificacion_viaje IS NOT NULL

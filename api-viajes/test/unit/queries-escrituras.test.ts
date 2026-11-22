@@ -35,15 +35,16 @@ const tablasEscritas = (sql: string): string[] => {
 };
 
 /**
- * FR-016/AC-017 (Art. 1.3): `api-viajes` solo escribe sus tablas (`zona`,
- * `viaje` y `pago_viaje`). `ciudad`/`entidad_federal` y las de identidad/RBAC nunca se
- * escriben; la cancelación es un `UPDATE`, jamás un `DELETE` (Art. 2.4).
+ * FR-016/AC-017/AC-015 (Art. 1.3): `api-viajes` solo escribe sus tablas
+ * (`zona`, `viaje`, `pago_viaje` y, desde `016`, la caché de `conductor`).
+ * `ciudad`/`entidad_federal` y las de identidad/RBAC nunca se escriben; la
+ * cancelación es un `UPDATE`, jamás un `DELETE` (Art. 2.4).
  */
 describe('bo/Trips/queries.yaml — escrituras', () => {
   const catalog = loadQueryCatalog(QUERIES);
-  const PROPIAS = ['zona', 'viaje', 'pago_viaje'];
+  const PROPIAS = ['zona', 'viaje', 'pago_viaje', 'conductor'];
 
-  it('solo escribe `zona`, `viaje` y `pago_viaje`', () => {
+  it('solo escribe tablas propias del servicio', () => {
     for (const [name, definition] of Object.entries(catalog)) {
       for (const destino of tablasEscritas(definition.sql)) {
         expect(PROPIAS, `${name} escribe en "${destino}"`).toContain(destino);
@@ -80,9 +81,18 @@ describe('bo/Trips/queries.yaml — escrituras', () => {
     }
     for (const definition of Object.values(catalog)) {
       expect(definition.sql).not.toMatch(/\bDELETE\b/i);
-      expect(definition.sql).not.toMatch(/\bUPDATE\s+(?:conductor|vehiculo)\b/i);
+      expect(definition.sql).not.toMatch(/\bUPDATE\s+vehiculo\b/i);
       expect(definition.sql).not.toMatch(/SET\s+disponible\b/i);
     }
+  });
+
+  it('AC-015: solo la caché de calificaciones escribe `conductor`, con updated_at', () => {
+    const queEscribenConductor = Object.entries(catalog)
+      .filter(([, definition]) => tablasEscritas(definition.sql).includes('conductor'))
+      .map(([name]) => name);
+    expect(queEscribenConductor).toEqual(['ActualizarConductorCalificacion']);
+    expect(catalog.ActualizarConductorCalificacion?.sql).toContain('updated_at = now()');
+    expect(catalog.ActualizarConductorCalificacion?.sql.toUpperCase()).not.toContain('DELETE');
   });
 
   it('AC-020: las escrituras de pago son INSERT/UPDATE de pago_viaje, jamás DELETE', () => {
