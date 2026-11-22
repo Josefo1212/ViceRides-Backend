@@ -484,3 +484,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Prueba primero:** `test/unit/actions.test.ts` (ampliado) falló en 8 pruebas: las 5 actions nuevas no estaban registradas en `schemaFor`.
 - **Código:** `src/dtos/actions.ts` registra `CREATE_PAYMENT` (uuid, method enum, currency opcional, `tasaCambio` decimal como cadena, `referencia` 1…60, `refine` de referencia salvo `EFECTIVO` y de tasa para `VES`), `LIST_MY_PAYMENTS` (defaults 1/20, topes 1000/100), `GET_PAYMENT`, `CONFIRM_PAYMENT` y `REJECT_PAYMENT` (`reason?` ≤ 200), todos `z.strictObject`. `ErrorCode`/`problem.ts` intactos: los tokens `REFERENCIA_REQUERIDA` y `TASA_CAMBIO_REQUERIDA` viajan como mensajes Zod.
 - **Verificación:** 206/206 pruebas unitarias y `format`/`lint`/`typecheck` limpios. Siguiente tarea: T-023 (cabecera `Idempotency-Key` en el pipeline HTTP).
+
+## 2026-11-22 — T-023: cabecera `Idempotency-Key` en el pipeline HTTP
+
+- **Prueba primero:** `test/unit/idempotency.test.ts` (nuevo) falló con `Cannot find module` al no existir el middleware; tras crearlo, **6/6** pruebas pasan.
+- **Código:** `src/middlewares/idempotency.ts` exige la cabecera solo en `CREATE_PAYMENT` (`[A-Za-z0-9._:-]{16,64}`), valida el formato si viene en otras actions y reemplaza `request.userContext` con una copia que incluye `idempotencyKey` (nuevo campo opcional en `src/lib/context.ts`). `routes.ts` inserta el hook entre `authRbac` y `validate`. `ErrorCode` y `problem.ts` intactos: `PAYMENT_IDEMPOTENCY_REQUIRED`/`_INVALID` viajan en el `detail` del `400 BAD_REQUEST`.
+- **Verificación:** 212/212 pruebas unitarias, 11/11 de integración de `/execute`, y `format`/`lint`/`typecheck` limpios. Siguiente tarea: T-024 (`crearPago` en el BO `Trips.Pago`).

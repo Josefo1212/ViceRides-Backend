@@ -6,6 +6,7 @@ import type { CacheClient } from '../grpc/CacheClient.js';
 import type { Logger } from '../lib/logger.js';
 import { problemFromError } from '../lib/problem.js';
 import { createAuthRbac } from '../middlewares/authRbac.js';
+import { createIdempotency } from '../middlewares/idempotency.js';
 import { createValidate } from '../middlewares/validate.js';
 import { createVerifyJwt } from '../middlewares/verifyJwt.js';
 import type { Security } from '../security/Security.js';
@@ -31,7 +32,7 @@ interface ExecuteBody {
  *
  * `/healthz` (vivo) y `/readyz` (dependencias listas: BD **y** JWKS) sin
  * autenticación, más `POST /execute` con el pipeline `verifyJwt → authRbac →
- * validate → executeMethod` (Art. 3.3, 4.2, 4.5).
+ * idempotency → validate → executeMethod` (Art. 3.3, 4.2, 4.5).
  */
 export const routes = async (app: FastifyInstance, options: RoutesOptions): Promise<void> => {
   app.get('/healthz', async () => ({ status: 'ok' }));
@@ -65,15 +66,24 @@ export const routes = async (app: FastifyInstance, options: RoutesOptions): Prom
 
   const verifyJwt = createVerifyJwt({ jwtVerifier: options.jwtVerifier });
   const authRbac = createAuthRbac({ cache: options.cache, logger: options.logger });
+  const idempotency = createIdempotency();
   const validate = createValidate({ schemaFor: options.schemaFor });
 
-  app.post('/execute', { preHandler: [verifyJwt, authRbac, validate] }, async (request) => {
-    const { actionDescriptor, userContext } = request;
-    if (actionDescriptor === undefined || userContext === undefined) {
-      throw ErrorNegocio.forbidden();
-    }
-    const body = request.body as ExecuteBody | undefined;
-    const data = await options.security.executeMethod(actionDescriptor, body?.params, userContext);
-    return { ok: true, data };
-  });
+  app.post(
+    '/execute',
+    { preHandler: [verifyJwt, authRbac, idempotency, validate] },
+    async (request) => {
+      const { actionDescriptor, userContext } = request;
+      if (actionDescriptor === undefined || userContext === undefined) {
+        throw ErrorNegocio.forbidden();
+      }
+      const body = request.body as ExecuteBody | undefined;
+      const data = await options.security.executeMethod(
+        actionDescriptor,
+        body?.params,
+        userContext,
+      );
+      return { ok: true, data };
+    },
+  );
 };

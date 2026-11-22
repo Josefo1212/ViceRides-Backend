@@ -10,6 +10,8 @@ export interface UserContext {
   readonly email: string;
   readonly perfiles: number[];
   readonly requestId: string;
+  /** Cabecera `Idempotency-Key` de `CREATE_PAYMENT` (spec 015, Art. 4.2). */
+  readonly idempotencyKey?: string;
 }
 
 /**
