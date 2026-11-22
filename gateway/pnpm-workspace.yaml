@@ -1,0 +1,5 @@
+# Solo politica de build de pnpm 12: NO define packages, por lo que no hay
+# workspaces ni dependencias locales compartidas (Spec 001, Art. 1.5).
+allowBuilds:
+  esbuild: true
+  protobufjs: true

@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package vicerides.auth.v1;
+
+import "google/protobuf/struct.proto";
+
+// Contrato gRPC de auth-service (dueño). Campos en camelCase (Art. 4.1:
+// keepCase). `userId` es el `sub` del JWT (uuid). Solo lectura: los
+// consumidores verifican la firma del access token con la clave pública
+// (GetJwks) y resuelven el contexto del usuario (GetUserContext) sin HTTP
+// entre servicios ni acceso a Neon (Arts. 1.2, 1.3, 3.2, 4.1).
+service AuthService {
+  rpc GetUserContext(GetUserContextRequest) returns (GetUserContextResponse);
+  rpc GetJwks(GetJwksRequest) returns (GetJwksResponse);
+  // Resolución de identidad en lote (una sola llamada por página), para que
+  // los consumidores no lean persona/usuario (Arts. 1.2, 1.3). Aditivo y
+  // compatible hacia atrás (Art. 4.1).
+  rpc GetPersonasContext(GetPersonasContextRequest) returns (GetPersonasContextResponse);
+  // Ejecución de una action por el traductor del gateway (spec 001). Aditivo:
+  // los clientes actuales no lo usan y el pipeline de seguridad sigue en el
+  // servicio (Arts. 1.2, 3.3, 4.1).
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+}
+
+message GetUserContextRequest {
+  string userId = 1;            // sub del JWT (uuid)
+}
+
+message Profile {
+  int32 id = 1;                 // perfil.id
+  string name = 2;              // perfil.nombre_perfil
+}
+
+message GetUserContextResponse {
+  bool found = 1;               // false si el usuario no existe
+  string userId = 2;            // eco del solicitado
+  string email = 3;             // persona.email (llave de cruce, Art. 2.2)
+  int32 ciudadId = 4;           // persona.ciudad_id
+  string ciudad = 5;            // ciudad.nombre
+  string entidadFederal = 6;    // entidad_federal.nombre
+  bool active = 7;              // usuario.activo
+  repeated Profile profiles = 8;
+  string personaId = 9;         // persona.id (nuevo en 012)
+  string fullName = 10;         // nombres || ' ' || apellidos (nuevo en 012)
+}
+
+message GetPersonasContextRequest {
+  repeated string personaIds = 1;  // persona.id (uuid)
+}
+
+message PersonaContext {
+  bool found = 1;               // false si el personaId no existe
+  string personaId = 2;         // eco del solicitado
+  string userId = 3;            // usuario.id
+  string email = 4;             // persona.email
+  string fullName = 5;          // nombres || ' ' || apellidos
+  bool active = 6;              // usuario.activo
+  int32 ciudadId = 7;           // persona.ciudad_id (nuevo en 014, aditivo)
+}
+
+message GetPersonasContextResponse {
+  repeated PersonaContext personas = 1;
+}
+
+message GetJwksRequest {}
+
+message GetJwksResponse {
+  string jwksJson = 1;          // mismo documento que /.well-known/jwks.json
+}
+
+// Contrato de `POST /execute` transportado por gRPC. El cliente solo envía la
+// action y sus params; el descriptor (subsistema/clase/metodo) lo resuelve
+// cache-service dentro del servicio (Art. 3.3).
+message ExecuteRequest {
+  string action = 1;
+  google.protobuf.Struct params = 2;
+}
+
+// Envelope que preserva `{ ok: true, data }` y el `problem+json` equivalente.
+message ExecuteResponse {
+  bool ok = 1;
+  google.protobuf.Struct data = 2;
+  int32 status = 3;             // 0 cuando ok
+  string code = 4;              // ErrorCode del servicio cuando falla
+  string detail = 5;
+  string instance = 6;          // requestId
+}
