@@ -622,3 +622,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 
 - **Prueba:** `api-viajes/test/integration/queries.test.ts` ampliado a 38 sentencias de `Trips` con comprobación explícita de las 6 nuevas; `PREPARE`/`DEALLOCATE` de todas dentro de una transacción revertida sobre la cadena directa de Neon de **desarrollo**. **52/52** pasan (38 Trips + 13 Fleet + conteo), sin escritura persistente (Art. 6.5, ADR-0001).
 - **Sin código nuevo:** la tarea verifica el catálogo ya implementado en T-033/T-036; no hay cambios en migraciones, `db/init.sql` ni `db/schema.dbml`. Siguiente tarea: T-039 (integración HTTP de calificaciones con BD real y dobles gRPC).
+
+## 2026-11-22 — T-039: integración HTTP de calificaciones
+
+- **Prueba:** `api-viajes/test/integration/calificacion.test.ts` (nuevo), **9/9** contra Neon de desarrollo con dobles gRPC reales en proceso. Cubre alta con caché recalculada y `updated_at` avanzado, doble intento `409 RATING_ALREADY_EXISTS` sin cambiar la caché, viaje ajeno `404`, estado inválido `409`, dos notas sobre el mismo conductor (`5` y `3` ⇒ suma `8`, total `2`, promedio `'4.00'`), listado propio paginado con filtro por `sub`, detalle agregado con `404` y `403` sin permiso.
+- **Sin código de producción:** la reflexión de `Security` ya registra `Trips.Calificacion` y el pipeline `verifyJwt → authRbac → validate → executeMethod` resuelve las 3 actions; la tarea verifica el camino completo HTTP ↔ BD real ↔ gRPC. Limpieza por **baja lógica** (viajes a `CANCELADO`, conductor/zona/usuario a `activo=false`): ni un `DELETE`.
+- **Verificación:** `format`, `lint` y `typecheck` limpios. Siguiente tarea: T-040 (recarga del RBAC y resolución de las 3 actions).
