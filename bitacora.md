@@ -598,3 +598,9 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Prueba primero:** `api-viajes/test/unit/actions.test.ts` ampliado con 4 pruebas (registro de actions, nota entera 1…5, paginación y `driverId` uuid) falló con **4 fallos** antes del cambio; tras implementarlo, **242/242** unitarias pasan.
 - **Código:** `src/dtos/actions.ts` gana `RATE_TRIP`, `LIST_MY_RATINGS` y `GET_DRIVER_RATING`, todos `z.strictObject`; `rating` usa `z.number().int().min(1).max(5)` y sin `Idempotency-Key` (Q2). `schemaFor` los expone al pipeline existente sin cambios en `routes.ts`.
 - **Verificación:** `format`, `lint` y `typecheck` limpios. Siguiente tarea: T-035 (BO `calificarViaje` con prueba primero).
+
+## 2026-11-22 — T-035: BO `calificarViaje`
+
+- **Prueba primero:** `api-viajes/test/unit/calificacion.test.ts` (nuevo) falló por módulo ausente; tras implementar el BO, **252/252** unitarias pasan (25 archivos).
+- **Código:** `src/bo/Trips/Calificacion.ts` nuevo BO reflejable: método en el prototipo, propiedad del viaje validada contra el `sub` del JWT, nota terminal con guarda `WHERE calificacion_viaje IS NULL` y caché del conductor recalculada en la **misma transacción** (`FOR UPDATE`, `suma/total`, `promedio = toFixed(2)` como cadena). Errores con `ErrorCode` cerrado: tokens `RATING_ALREADY_EXISTS`/`INVALID_TRIP_STATE` en el `detail`; sin `DELETE`, sin eventos WS y sin tocar `ErrorNegocio.ts`/`problem.ts`.
+- **Verificación:** `format`, `lint` y `typecheck` limpios. Siguiente tarea: T-036 (listado propio y caché del conductor).
