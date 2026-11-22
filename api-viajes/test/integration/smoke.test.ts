@@ -14,11 +14,12 @@ import { afterAll, describe, expect, it } from 'vitest';
  *   2. `cache-service` en marcha (gRPC `:50052`).
  *   3. Migraciones aplicadas: `auth-service` `006_trips_actions.sql`,
  *      `007_zona_actions.sql`, `008_fleet_actions.sql`, `009_trip_actions.sql`,
- *      `010_cycle_trip_actions.sql` y `011_payment_actions.sql`, y `api-viajes`
- *      `001_zona_campos.sql`, `002_vehiculo_activo.sql`, `003_pago_idempotency.sql`
- *      y `004_pago_idempotency_retry.sql` (`pnpm run db:migrate` en cada
+ *      `010_cycle_trip_actions.sql`, `011_payment_actions.sql` y
+ *      `012_rating_actions.sql`, y `api-viajes` `001_zona_campos.sql`,
+ *      `002_vehiculo_activo.sql`, `003_pago_idempotency.sql` y
+ *      `004_pago_idempotency_retry.sql` (`pnpm run db:migrate` en cada
  *      servicio), con el RBAC recargado en `cache-service` (`ReloadPermissions`
- *      o reinicio: 41 actions / 115 permisos); si no, las `actions` responden
+ *      o reinicio: 44 actions / 122 permisos); si no, las `actions` responden
  *      `403 UNKNOWN_ACTION`.
  *   4. `api-viajes` en marcha (`pnpm run dev` o `pnpm run build && pnpm start`).
  *
@@ -249,7 +250,7 @@ describe.skipIf(!RUN)('humo manual: login real + POST /execute', () => {
     expect(alta.status, textoAlta).toBe(200);
     const creado = (JSON.parse(textoAlta) as { data: { id: string; status: string } }).data;
 
-    // Resolución: el RBAC (41/115) autoriza y el BO devuelve el pago por dos vías.
+    // Resolución: el RBAC (44/122) autoriza y el BO devuelve el pago por dos vías.
     const detalle = await ejecutar(accessToken, 'GET_PAYMENT', { paymentId: creado.id });
     expect(detalle.status).toBe(200);
     const listado = await ejecutar(accessToken, 'LIST_MY_PAYMENTS', { page: 1, pageSize: 100 });
@@ -279,6 +280,62 @@ describe.skipIf(!RUN)('humo manual: login real + POST /execute', () => {
     } else {
       expect(nuevo.id).toBe(creado.id);
     }
+  }, 30_000);
+
+  it('016: calificar → listar → caché del conductor sin borrar la nota', async () => {
+    const accessToken = await login();
+    const viajes = await ejecutar(accessToken, 'LIST_MY_TRIPS', {
+      estado: 'COMPLETADO',
+      pageSize: 100,
+    });
+    expect(viajes.status).toBe(200);
+    const lista = (await viajes.json()) as {
+      data: { items: { id: string; status: string; driverId: string | null }[] };
+    };
+    const viaje = lista.data.items.find(
+      (item): item is typeof item & { driverId: string } =>
+        item.status === 'COMPLETADO' && item.driverId !== null,
+    );
+    if (viaje === undefined) {
+      console.log(
+        'Humo 016 omitido: el usuario no tiene viajes COMPLETADO con conductor; usa SMOKE_DRIVER_IDENTIFIER para completar uno.',
+      );
+      return;
+    }
+
+    const alta = await ejecutar(accessToken, 'RATE_TRIP', {
+      tripId: viaje.id,
+      rating: 5,
+    });
+    const textoAlta = await alta.text();
+    expect([200, 409], textoAlta).toContain(alta.status);
+    if (alta.status === 200) {
+      const creado = (JSON.parse(textoAlta) as { data: { rating: number; averageRating: string } })
+        .data;
+      expect(creado.rating).toBe(5);
+      expect(typeof creado.averageRating).toBe('string');
+    } else {
+      expect((JSON.parse(textoAlta) as { detail?: string }).detail).toBe('RATING_ALREADY_EXISTS');
+    }
+
+    const listado = await ejecutar(accessToken, 'LIST_MY_RATINGS', { page: 1, pageSize: 100 });
+    expect(listado.status).toBe(200);
+    const pagina = (await listado.json()) as {
+      data: { items: { tripId: string; rating: number; averageRating: string }[]; total: number };
+    };
+    const nota = pagina.data.items.find((item) => item.tripId === viaje.id);
+    expect(nota).toBeDefined();
+    expect(typeof nota?.averageRating).toBe('string');
+
+    const detalle = await ejecutar(accessToken, 'GET_DRIVER_RATING', {
+      driverId: viaje.driverId,
+    });
+    expect(detalle.status).toBe(200);
+    const cache = (await detalle.json()) as {
+      data: { driverId: string; sum: number; total: number; averageRating: string };
+    };
+    expect(cache.data.driverId).toBe(viaje.driverId);
+    expect(typeof cache.data.averageRating).toBe('string');
   }, 30_000);
 
   afterAll(async () => {
