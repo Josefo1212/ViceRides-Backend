@@ -534,3 +534,8 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Código:** `auth-service/db/migrations/011_payment_actions.sql`, **solo DML** y reentrante: clase `Pago` bajo `Trips`, 5 métodos con los nombres del BO reflejable (`crearPago`, `listarMisPagos`, `obtenerPago`, `confirmarPago`, `rechazarPago`) y 12 permisos (2+2+2+3+3) con `DELETE` de normalización. Sin subsistema, esquema ni cambios en `001`. `pnpm run db:migrate` la aplicó: catálogo **36 → 41 actions** y **103 → 115 permisos**; queda pendiente la recarga del RBAC (T-030).
 - **Ajuste incluido:** `auth-service/test/integration/rbac-ciclo.test.ts` actualizó su aserción global de 36/103 a 41/115 tras la nueva DML (la matriz de `010` se sigue verificando por separado).
 - **Verificación:** 115/115 unitarias de `auth-service`, 178/178 de integración/contrato y `format`/`lint`/`typecheck` limpios. Siguiente tarea: T-028 (integración de las 32 sentencias contra Neon).
+
+## 2026-11-22 — T-028: integración de las 32 sentencias contra Neon
+
+- **Verificación:** `api-viajes/test/integration/queries.test.ts` comprueba el tamaño del catálogo de `Trips` (25 → **32**, con las 7 sentencias de pago) y ejecuta `PREPARE`/`DEALLOCATE` de cada sentencia dentro de una transacción revertida sobre la cadena directa de Neon de desarrollo. Resultado: **46/46** compilaciones (32 de `Trips` + 14 de `Fleet`), sin producción ni DW (ADR-0001, Art. 6.5). La aserción de tamaño y la corrección del orden de relectura por idempotencia se introdujeron en T-024; esta tarea solo constata la cobertura, sin cambios de código.
+- Siguiente tarea: T-029 (integración de pagos con BD real y dobles gRPC).
