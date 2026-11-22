@@ -425,7 +425,6 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 ## 2026-11-21 — T-016: recarga del RBAC de `014` en `cache-service`
 
 - Tras la DML `010` (T-013) se arrancó `cache-service` de forma temporal contra la BD de **desarrollo** (Neon) y se llamó `ReloadPermissions({})` con la credencial interna `x-cache-token` (sin cambios de código ni de `proto/cache.proto`). Resultado: **`actionCount = 36`, `permissionCount = 103`** (antes 31/92).
-- Tras la DML `010` (T-013) se arrancó `cache-service` de forma temporal contra la BD de **desarrollo** (Neon) y se llamó `ReloadPermissions({})` con la credencial interna `x-cache-token` (sin cambios de código ni de `proto/cache.proto`). Resultado: **`actionCount = 36`, `permissionCount = 103`** (antes 31/92).
 - Las 5 actions nuevas resuelven `reason = OK` para sus 11 combinaciones de perfil aprobadas (4×2 y `CANCEL_TRIP_BY_SYSTEM`×3). `CANCEL_TRIP_BY_SYSTEM` con `Conductor` devuelve `FORBIDDEN`, confirmando AC-011. El servicio temporal se detuvo con `SIGTERM → exit 0`.
 
 ## 2026-11-21 — Cierre y verificación de `014-ciclo-viaje-ws` (T-017…T-018)
@@ -435,3 +434,10 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Arquitectura confirmada:** sin diff en `db/init.sql`, `db/schema.dbml`, `constitucion.md`, `001_security_actions.sql`, `cache-service` ni `proto/cache.proto` desde el commit base de `014`. No existen `ASSIGN_DRIVER`, `DISPATCH_TRIP` ni action de suscripción. `api-viajes` solo escribe `viaje`; el `reason` de sistema no se persiste y `updated_at` avanza en cada transición.
 - **Humo del `dist/`:** arranque de los tres servicios construidos contra Neon de desarrollo con puertos efímeros; `/healthz` y `/readyz` → 200, WebSocket `/ws/viajes` autenticado con JWT real de `auth-service` → `open`, `SIGTERM` → **exit 0**. Servicios temporales detenidos al terminar.
 - **Definition of Done:** AC-001…AC-022 cubiertos por pruebas unitarias, de contrato, de integración (Neon + dobles gRPC + WS real) y por la comprobación operativa del binario. Spec `014` cerrada; todos los checkboxes de `tasks.md` marcados.
+
+## 2026-11-22 — Compuerta de Spec de `015-pagos` abierta (borrador)
+
+- Corregido el duplicado accidental de la entrada de T-016 en esta bitácora (una sola línea de recarga RBAC 31→36/92→103).
+- **`api-viajes/specs/015-pagos/spec.md` creado** (gitignored; registro versionado en esta entrada). Siguiente spec de la Fase 3 según `agent.md` §7. **Compuerta de Spec pendiente de aprobación**: no se han escrito `plan.md`, `tasks.md` ni código.
+- **Alcance propuesto:** registrar, consultar y reintentar pagos de viaje sobre la tabla existente `pago_viaje` (ya en `db/init.sql` y `db/schema.dbml`, con índices únicos de aprobado y referencia). Sin DDL, sin cambios de `.proto` y sin tocar `db/init.sql`/`db/schema.dbml`. La semilla RBAC sería una DML nueva de `auth-service` (`011_payment_actions.sql`, previa aprobación Art. 9.5) y exigiría recarga en `cache-service`.
+- **Preguntas de la compuerta (abiertas):** proveedor de pago (pasarela externa vs. registro local simulado), semántica de `Idempotency-Key` (Art. 4.2) con un esquema que no tiene columna dedicada, política de reintentos tras `RECHAZADO`, obligatoriedad de `tasa_cambio` para `VES` y de `referencia` salvo `EFECTIVO`, y mapeo al DW de `PENDIENTE|APROBADO|RECHAZADO`.
