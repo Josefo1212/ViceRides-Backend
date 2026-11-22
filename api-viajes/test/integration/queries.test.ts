@@ -8,7 +8,7 @@ import { loadConfig } from '../../src/config/env.js';
 const CATALOGOS = [
   {
     label: 'Trips',
-    ac: 'AC-014',
+    ac: 'AC-018',
     catalog: loadQueryCatalog(
       fileURLToPath(new URL('../../src/bo/Trips/queries.yaml', import.meta.url)),
     ),
@@ -27,7 +27,7 @@ const CATALOGOS = [
 const directUrl = loadConfig().DATABASE_URL.replace('-pooler', '');
 
 /**
- * AC-014/AC-020 (Art. 6.5): cada sentencia de los catálogos se compila
+ * AC-018/AC-020 (Art. 6.5): cada sentencia de los catálogos se compila
  * (`PREPARE`) contra la BD de desarrollo real, de modo que una tabla o columna
  * inexistente se detecta sin ejecutar la sentencia ni escribir datos (la
  * transacción se revierte).
@@ -47,8 +47,8 @@ for (const { label, ac, catalog } of CATALOGOS) {
     });
 
     if (label === 'Trips') {
-      it('AC-016: el catálogo ampliado contiene las 15 sentencias de 011 + 013', () => {
-        expect(Object.keys(catalog)).toHaveLength(15);
+      it('AC-018: el catálogo ampliado contiene las 25 sentencias de 011 + 013 + 014', () => {
+        expect(Object.keys(catalog)).toHaveLength(25);
       });
     }
 
