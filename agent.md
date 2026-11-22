@@ -316,8 +316,8 @@ en `docs/adr/` y la configuración de orquestación en la raíz.
 
 ## 7. Hoja de ruta (orden obligatorio)
 
-**Fase 0 — Cimientos** (pendiente; se retoma al cerrar la Fase 3: `gateway/` y `docker-compose.yml`)
-- Cimientos globales en la raíz: `docker-compose.yml`, `gateway/` y `db/` (`init.sql` + `schema.dbml`, incluyendo `metodo.action`).
+**Fase 0 — Cimientos — CERRADA** (`000-gateway-docker`, 2026-11-22; gateway local con Compose mínimo; Docker de microservicios queda para después)
+- Cimientos globales en la raíz: `docker-compose.yml` (solo el servicio `gateway`), `gateway/` (Nginx local) y `db/` (`init.sql` + `schema.dbml`, incluyendo `metodo.action`).
 - Las specs de cada servicio se mantienen dentro de ese servicio; la primera spec de negocio será `auth-service/specs/001-auth-schema/`.
 
 **Fase 1 — `cache-service`** (va primero: solo depende de la base de datos, y el `/execute` y el `logout` de `auth-service` dependen de él)
@@ -334,7 +334,7 @@ en `docs/adr/` y la configuración de orquestación en la raíz.
 - `007-grpc-contract`: servidor gRPC `:50051` (`GetUserContext`, `GetJwks`), pruebas de contrato.
 - `008-hardening`: rate limit, auditoría, revisión de seguridad.
 
-**Fase 3 — `api-viajes` — CERRADA** (`016-calificaciones`, 2026-11-22; siguiente objetivo: infraestructura global `gateway`/Docker)
+**Fase 3 — `api-viajes` — CERRADA** (`016-calificaciones`, 2026-11-22; infraestructura global `gateway` cerrada en Fase 0)
 - `010-motor-execute`: `Security.ts` local, clientes gRPC (`cache-service` y `auth-service`), `verifyJwt`, `authRbac`, `POST /execute`, health.
 - `011-zonas`: zona (`ciudad` y `entidad_federal` son tablas de `auth-service`; `zona` las referencia con FK).
 - `012-flota`: conductores y vehículos.
