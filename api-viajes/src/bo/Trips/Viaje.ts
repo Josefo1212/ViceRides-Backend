@@ -489,7 +489,7 @@ export class Viaje {
    * existencia (404). `reason` viaja solo en el evento, nunca en el SQL.
    */
   async cancelarPorSistema(input: CancelarPorSistemaInput): Promise<TripItem> {
-    const actual = await this.leer(input.tripId);
+    const actual = await this.leerCualquiera(input.tripId);
     this.exigirCancelable(actual);
     return this.ejecutarCancelacion(input.tripId, 'SISTEMA', input.reason);
   }
@@ -667,11 +667,23 @@ export class Viaje {
     return this.leerCon(this.db, tripId);
   }
 
-  private async leerCon(cliente: Consultador, tripId: string): Promise<TripItem> {
+  /** Operación: el permiso sustituye a la propiedad del pasajero (plan 014). */
+  private async leerCualquiera(tripId: string): Promise<TripItem> {
+    return this.leerCon(this.db, tripId, true);
+  }
+
+  private async leerCon(
+    cliente: Consultador,
+    tripId: string,
+    sinPropiedad = false,
+  ): Promise<TripItem> {
     const query = require('ObtenerViajePorId');
     const resultado = await cliente.query<ViajeRow>(
       query.sql,
-      bind(query, { viajeId: tripId, pasajeroUsuarioId: this.usuarioId }),
+      bind(query, {
+        viajeId: tripId,
+        pasajeroUsuarioId: sinPropiedad ? null : this.usuarioId,
+      }),
     );
     const fila = resultado.rows[0];
     if (fila === undefined) throw ErrorNegocio.notFound('Viaje no encontrado');

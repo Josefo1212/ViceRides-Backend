@@ -157,7 +157,8 @@ ObtenerViajePorId:
     FROM viaje v
     JOIN zona zo ON zo.id = v.origen_zona_id
     JOIN zona zd ON zd.id = v.destino_zona_id
-    WHERE v.id = $1 AND v.pasajero_usuario_id = $2
+    WHERE v.id = $1::uuid
+      AND ($2::uuid IS NULL OR v.pasajero_usuario_id = $2::uuid)
     LIMIT 1
 
 ListarViajesPasajero:

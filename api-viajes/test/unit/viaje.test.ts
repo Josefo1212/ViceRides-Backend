@@ -641,6 +641,8 @@ describe('Trips.Viaje.cancelarPorConductor / cancelarPorSistema (T-010)', () => 
     });
 
     expect(item).toMatchObject({ status: 'CANCELLED', cancelledBy: 'SYSTEM' });
+    const lectura = sqlDe('$2::uuid IS NULL OR v.pasajero_usuario_id = $2::uuid')[0];
+    expect(lectura?.params).toEqual([TRIP_ID, null]);
     const update = sqlDe('v.estado = ANY($3::estado_viaje_enum[])')[0];
     expect(update?.params).toEqual([TRIP_ID, 'SISTEMA', ['SOLICITADO', 'EN_CURSO']]);
     expect(JSON.stringify(update?.params)).not.toContain('Fraude detectado');
