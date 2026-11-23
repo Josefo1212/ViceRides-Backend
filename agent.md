@@ -337,7 +337,7 @@ en `docs/adr/` y la configuración de orquestación en la raíz.
 
 ## 7. Hoja de ruta (orden obligatorio)
 
-**Fase 0 — Cimientos — REABIERTA** (`001-gateway-http-grpc`, 2026-11-22; supersede el cierre histórico de `000-gateway-docker` en `2e4d725`)
+**Fase 0 — Cimientos — CERRADA** (`001-gateway-http-grpc`, 2026-11-22; cierra y supera el hito histórico de `000-gateway-docker` en `2e4d725`)
 - Nginx conserva el borde: `:8080`, rate limit, `x-request-id`, `/healthz`, `503` y el proxy WS a `api-viajes`. Sigue siendo el único punto de entrada.
 - Detrás de Nginx, `gateway/src/` traduce solo `POST /api/auth/execute` y `POST /api/viajes/execute` a los RPC `Execute` de cada servicio; no valida JWT/RBAC y reenvía la metadata de seguridad.
 - `docker-compose.yml` mantiene un único servicio `gateway` (Nginx). Sin Dockerfiles de microservicios, imágenes propias ni scripts `docker:*`; el traductor corre con `pnpm`.

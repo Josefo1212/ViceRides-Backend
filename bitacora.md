@@ -785,3 +785,28 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** `pnpm --dir gateway test` → **21/21** en verde (AC-101…
   AC-114 cubiertos), `nginx -t` y `docker compose config` válidos, Compose con
   un solo servicio y BD de desarrollo sin cambios.
+
+## 2026-11-22 — Cierre de `001-gateway-http-grpc` (T-108)
+
+- **DoD completo:** Spec, Plan y Tasks aprobados en orden; T-101…T-108 marcadas;
+  cada `AC-101`…`AC-114` con prueba en verde. Nginx sigue siendo el único borde
+  HTTP/WS; el traductor `gateway/src/` queda detrás y solo traduce los dos
+  `POST /execute`, propagando metadata sin validar JWT/RBAC. Contrato externo,
+  `problem+json`, `429`+`Retry-After`, `x-request-id`, WS, `/healthz` y `503`
+  verificados contra servicios reales en Neon de desarrollo.
+- **Suites finales:** gateway **21/21**; cache-service 42 unit / 13 contract /
+  12 integration; auth-service 115 unit / 22 contract / 162 integration;
+  api-viajes 259 unit / 17 contract / 158 integration (8 omitidos). `typecheck`,
+  `lint` y `build` limpios en los cuatro proyectos.
+- **Protos sin deriva:** SHA-256 de `auth.proto` (`2b44cbda…d6753589b7d55`)
+  idéntico en `auth-service`, `api-viajes` y `gateway`; SHA de `viajes.proto`
+  (`ac200159…88780246`) idéntico en `api-viajes` y `gateway`. `proto:sync`
+  reproducible y sin cambios. Pipeline de seguridad compartido, no duplicado.
+- **Diff protegido desde `2e4d725`:** sin tocar `db/`, migraciones, `actions`,
+  `.env`, `cache-service`, `ErrorNegocio.ts`, `problem.ts` de servicios,
+  `package.json` raíz (salvo la preferencia local `prefix-colors: red` del
+  responsable, conservada y no versionada), Dockerfiles ni scripts `docker:*`.
+  Sin secretos, workspaces, TLS/Cloudflare, Testcontainers ni BD de prod/DW.
+- **Documentación:** `agent.md` registra la Fase 0 como **CERRADA**; Plan y Tasks
+  locales marcados como implementados/cerrados. La enmienda 5.0.0, el ADR-0004
+  y esta bitácora quedan como registro versionado de la decisión.
