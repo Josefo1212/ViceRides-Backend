@@ -4,7 +4,7 @@
   "private": true,
   "description": "ViceRides — orquestador de la raíz: arranca los microservicios y el traductor del gateway (cada proyecto pnpm es independiente, sin workspace)",
   "scripts": {
-    "dev": "concurrently --names \"cache,auth,viajes,gateway\" --prefix-colors \"cyan,magenta,red,blue\" \"pnpm --dir cache-service run dev\" \"pnpm --dir auth-service run dev\" \"pnpm --dir api-viajes run dev\" \"pnpm --dir gateway run dev\"",
+    "dev": "node scripts/check-ports.mjs && concurrently --kill-others-on-fail --names \"cache,auth,viajes,gateway\" --prefix-colors \"cyan,magenta,red,blue\" \"pnpm --dir cache-service run dev\" \"pnpm --dir auth-service run dev\" \"pnpm --dir api-viajes run dev\" \"pnpm --dir gateway run dev\"",
     "dev:cache": "pnpm --dir cache-service run dev",
     "dev:auth": "pnpm --dir auth-service run dev",
     "dev:viajes": "pnpm --dir api-viajes run dev",

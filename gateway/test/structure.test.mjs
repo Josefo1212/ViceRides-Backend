@@ -41,7 +41,7 @@ test('AC-102: gateway es un proyecto pnpm independiente con src/', () => {
   // variantes locales en `prefix-colors` sin alterar la estructura del script.
   assert.match(
     raiz.scripts.dev,
-    /^concurrently --names "cache,auth,viajes,gateway" --prefix-colors "cyan,magenta,(yellow|red),blue" /,
+    /^node scripts\/check-ports\.mjs && concurrently --kill-others-on-fail --names "cache,auth,viajes,gateway" --prefix-colors "cyan,magenta,(yellow|red),blue" /,
   );
   assert.match(raiz.scripts.dev, /pnpm --dir gateway run dev/);
   assert.equal(raiz.scripts['dev:gateway'], 'pnpm --dir gateway run dev');

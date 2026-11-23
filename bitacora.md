@@ -834,3 +834,23 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Revisión de dependencias:** ninguna dependencia declarada deja de usarse en
   los cuatro proyectos (`@grpc/reflection` se usa en los servidores gRPC de
   `auth-service` y `cache-service`); no se añaden paquetes ni artefactos nuevos.
+
+## 2026-11-23 — Arranque raíz con fail-fast
+
+- Un segundo `pnpm dev` contra el stack ya levantado produjo `EADDRINUSE` en
+  `3000`, `50051`, `50052` y `50053`. No era un defecto de los servicios: cada
+  uno ya cierra sus recursos y sale con código ≠ 0 al fallar el `bind`. Se
+  detuvo el árbol del orquestador anterior y el contenedor de Nginx; los ocho
+  puertos quedaron libres antes de reiniciar.
+- **Endurecimiento:** `scripts/check-ports.mjs` comprueba antes de arrancar los
+  siete puertos HTTP/gRPC del stack y, si alguno está ocupado, falla de inmediato
+  nombrando el servicio y sugiriendo reutilizar o detener el stack. No usa
+  dependencias ni herramientas externas: solo `node:net`. `concurrently`
+  conserva `--kill-others-on-fail` para fallos de los propios comandos; esa
+  bandera **no** basta para los `tsx watch`, que permanecen vivos cuando la app
+  muere, por eso la comprobación previa es la que evita el arranque duplicado.
+- **Prueba:** `structure.test.mjs` verifica el preflight y la bandera;
+  `pnpm --dir gateway test` → **21/21**; un segundo `pnpm dev` con el stack vivo
+  termina al instante con el aviso de puertos ocupados, sin dejar procesos
+  colgados; reinicio limpio de `pnpm dev` + `docker compose up -d --wait` con
+  los cinco health y los dos `execute` respondiendo.
