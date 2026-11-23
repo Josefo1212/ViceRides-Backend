@@ -60,11 +60,13 @@ test('AC-101/AC-103/AC-104: el template parametriza upstreams y no expone servic
   assert.doesNotMatch(configuracion, /DATABASE_URL|CACHE_ADMIN_TOKEN|JWT_PRIVATE|password/i);
 });
 
-test('AC-001/AC-010: el Compose raíz define solo el gateway', () => {
+test('AC-001/AC-010: el Compose raíz define solo el gateway en red host', () => {
   const texto = readFileSync(COMPOSE, 'utf8');
   assert.match(texto, /nginx:1\.29-alpine/);
-  assert.match(texto, /superapp_net/);
+  assert.match(texto, /network_mode:\s*host/);
   assert.doesNotMatch(texto, /^\s*build:/m);
+  assert.doesNotMatch(texto, /^\s*ports:/m);
+  assert.doesNotMatch(texto, /^\s*networks:/m);
 
   const resultado = JSON.parse(
     execFileSync('docker', ['compose', '-f', COMPOSE, 'config', '--format', 'json'], {
@@ -73,17 +75,17 @@ test('AC-001/AC-010: el Compose raíz define solo el gateway', () => {
     }),
   );
   assert.deepEqual(Object.keys(resultado.services), ['gateway']);
+  assert.deepEqual(Object.keys(resultado.networks ?? {}), []);
   const gateway = resultado.services.gateway;
   assert.equal(gateway.image, 'nginx:1.29-alpine');
   assert.equal(gateway.build, undefined);
+  assert.equal(gateway.network_mode, 'host');
+  assert.equal(gateway.ports, undefined);
+  assert.equal(gateway.environment.PORT, '8080');
+  assert.equal(gateway.environment.AUTH_UPSTREAM, '127.0.0.1:3001');
+  assert.equal(gateway.environment.VIAJES_UPSTREAM, '127.0.0.1:3002');
   assert.equal(gateway.environment.GATEWAY_UPSTREAM_HOST, '127.0.0.1');
   assert.equal(gateway.environment.GATEWAY_UPSTREAM_PORT, '3000');
-  assert.deepEqual(
-    gateway.ports.map((puerto) => ({ published: puerto.published, target: puerto.target })),
-    [{ published: '8080', target: 80 }],
-  );
-  assert.equal(gateway.networks.gateway === undefined ? 'superapp_net' : Object.keys(gateway.networks)[0], 'superapp_net');
-  assert.match(JSON.stringify(resultado), /superapp_net/);
 });
 
 test('AC-001: la configuración renderizada pasa nginx -t', () => {

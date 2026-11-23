@@ -810,3 +810,27 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Documentación:** `agent.md` registra la Fase 0 como **CERRADA**; Plan y Tasks
   locales marcados como implementados/cerrados. La enmienda 5.0.0, el ADR-0004
   y esta bitácora quedan como registro versionado de la decisión.
+
+## 2026-11-22 — Revisión operativa posterior al cierre
+
+- **Orquestador raíz:** `pnpm dev` pasa a levantar los cuatro procesos
+  (`cache,auth,viajes,gateway`) y se añade `dev:gateway`. Antes el traductor
+  quedaba fuera, así que el Nginx publicado devolvía 502 en los dos
+  `POST /execute`. Se conserva la preferencia local de colores del responsable.
+- **Compose:** el gateway pasa a `network_mode: host`. Con el puente
+  `superapp_net`, `127.0.0.1:3000` (traductor) y `host.docker.internal:3001/3002`
+  no eran alcanzables desde el contenedor en este entorno (502/504); en red host
+  los upstreams declared funcionan y el healthcheck consulta
+  `127.0.0.1:8080/healthz`. Se elimina la red `superapp_net`, que ya no se usa:
+  no se conservan configuraciones sin consumo real. Sigue habiendo un único
+  servicio, sin `build:` ni imágenes propias.
+- **Pruebas:** `config.test.mjs` y `structure.test.mjs` reflejan el nuevo
+  arranque (red host sin `ports` y gateway en el script raíz). Verificación:
+  `typecheck`, `lint` y `pnpm --dir gateway test` → **21/21**.
+- **Smoke end-to-end con los cuatro procesos vivos:** `/healthz` 200; los
+  `/api/{auth,viajes}/healthz` 200; `/` y `/api/delivery/` 503 `problem+json`;
+  `/api/cache/` 404; ambos `/api/{auth,viajes}/execute` sin token → 401
+  `AUTH_TOKEN_INVALID` con el `x-request-id` propagado. Ya no hay 502/504.
+- **Revisión de dependencias:** ninguna dependencia declarada deja de usarse en
+  los cuatro proyectos (`@grpc/reflection` se usa en los servidores gRPC de
+  `auth-service` y `cache-service`); no se añaden paquetes ni artefactos nuevos.

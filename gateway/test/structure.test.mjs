@@ -37,13 +37,15 @@ test('AC-102: gateway es un proyecto pnpm independiente con src/', () => {
   const raiz = JSON.parse(leer('package.json'));
   assert.equal(raiz.workspaces, undefined);
   assert.ok(!Object.keys(raiz.scripts ?? {}).some((script) => script.startsWith('docker:')));
-  // El responsable conserva localmente un cambio de color en `prefix-colors`;
-  // se admite esa variante sin versionarla ni alterar la estructura del script.
+  // El orquestador raíz levanta también el traductor del gateway; se admiten
+  // variantes locales en `prefix-colors` sin alterar la estructura del script.
   assert.match(
     raiz.scripts.dev,
-    /^concurrently --names "cache,auth,viajes" --prefix-colors "cyan,magenta,(yellow|red)" /,
+    /^concurrently --names "cache,auth,viajes,gateway" --prefix-colors "cyan,magenta,(yellow|red),blue" /,
   );
-  assert.doesNotMatch(raiz.scripts.dev, /gateway|docker:/);
+  assert.match(raiz.scripts.dev, /pnpm --dir gateway run dev/);
+  assert.equal(raiz.scripts['dev:gateway'], 'pnpm --dir gateway run dev');
+  assert.doesNotMatch(raiz.scripts.dev, /docker:/);
 
   const paquete = JSON.parse(leer('gateway/package.json'));
   assert.equal(paquete.workspaces, undefined);
