@@ -854,3 +854,19 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   termina al instante con el aviso de puertos ocupados, sin dejar procesos
   colgados; reinicio limpio de `pnpm dev` + `docker compose up -d --wait` con
   los cinco health y los dos `execute` respondiendo.
+
+## 2026-11-23 — Puertos declarados en el `.env` de cada proyecto
+
+- Cada microservicio lleva su propio `.env` local (ignorado por Git) con el
+  puerto donde escucha: gateway/traductor `127.0.0.1:3000`, auth-service
+  `0.0.0.0:3001` (gRPC `50051`), api-viajes `0.0.0.0:3002` (gRPC `50053`) y
+  cache-service `0.0.0.0:3004` (gRPC `50052`). El `3003` queda reservado para
+  `api-delivery` en la Fase 4. Los cuatro `.env.example` versionados reflejan
+  el mismo mapa, de modo que un clone limpio arranca con la misma numeración.
+- `scripts/check-ports.mjs` ya no hardcoded los puertos: lee `HOST`, `PORT` y
+  `GRPC_PORT` de cada `.env` (o de su `.env.example` si no existe), con los
+  defaults de `src/config/env.ts` como último recurso. Así el `.env` de cada
+  servicio es la única fuente de verdad y el guard detecta cualquier cambio de
+  puerto antes de arrancar. `structure.test.mjs` comprueba los cuatro mapas.
+- Los archivos `.env` no se versionan: solo se commitean el guard, la prueba y
+  esta bitácora. Sin secretos nuevos ni cambios en la configuración de BD.

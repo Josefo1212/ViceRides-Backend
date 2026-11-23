@@ -78,3 +78,18 @@ test('AC-113: Compose mínimo, sin Dockerfiles ni scripts docker:*', () => {
   assert.ok(!Object.keys(JSON.parse(leer('package.json')).scripts ?? {}).some((s) => s.startsWith('docker:')));
   assert.doesNotMatch(compose, /cloudflare|certbot|letsencrypt/i);
 });
+
+test('AC-102: cada proyecto declara su puerto en su propio .env.example', () => {
+  const ejemplos = [
+    ['gateway/.env.example', '3000'],
+    ['auth-service/.env.example', '3001'],
+    ['api-viajes/.env.example', '3002'],
+    ['cache-service/.env.example', '3004'],
+  ];
+  const puertos = ejemplos.map(([archivo, esperado]) => {
+    assert.equal(leer(archivo).match(/^PORT=(\d+)$/m)?.[1], esperado, archivo);
+    return esperado;
+  });
+  assert.equal(new Set(puertos).size, puertos.length);
+  assert.equal(leer('gateway/.env.example').match(/^HOST=(.+)$/m)?.[1], '127.0.0.1');
+});
