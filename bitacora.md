@@ -1060,3 +1060,17 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   propagación de metadata y `DEADLINE_EXCEEDED`), `typecheck`, `lint` y `format`
   en verde. Sin BD y sin cambios en `auth-service`.
 - Siguiente tarea: T-008 (cliente de `cache-service`).
+
+## 2026-11-25 — T-008: cliente de `cache-service`
+
+- **Prueba primero:** `api-delivery/test/contract/cache-client.test.ts`
+  (FR-006/AC-006…AC-008) escrito antes del cliente; `pnpm run test:contract`
+  falló con `Cannot find module '../../src/grpc/CacheClient.js'` (rojo).
+- **Cambio:** `src/grpc/CacheClient.ts` expone solo `resolveAndAuthorize` con
+  deadline y metadata `x-request-id`; no declara `RevokeToken`,
+  `RevokeUserTokens` ni `ReloadPermissions`, no guarda credencial interna y no
+  mantiene mapas RBAC ni revocaciones en RAM (Art. 3.7/NFR-002).
+- **Verificación:** unitarias **25/25**, contrato **12/12** (descriptor `OK`,
+  los tres `reason`, fallo de transporte y ausencia de RPC de escritura),
+  `typecheck`, `lint` y `format` en verde.
+- Siguiente tarea: T-009 (`JwtVerifier` con JWKS por gRPC).
