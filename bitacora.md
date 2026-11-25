@@ -987,3 +987,19 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   verde. La configuración nunca expone valores sensibles ni acepta variables
   de PostgreSQL. Sin BD, sin gRPC y sin cambios en otros servicios.
 - Siguiente tarea: T-003 (copias de `.proto` y carga en runtime).
+
+## 2026-11-25 — T-003: copias de `.proto` y carga en runtime
+
+- **Prueba primero:** `api-delivery/test/contract/proto-loading.test.ts`
+  (FR-005/AC-012) escrito antes que los módulos; `pnpm run test:contract` falló
+  con `Cannot find module '../../src/grpc/authProto.js'` (rojo).
+- **Cambio:** `scripts/sync-proto.sh` y `pnpm run proto:sync` copian `auth.proto`
+  (dueño `auth-service`) y `cache.proto` (dueño `cache-service`) a
+  `api-delivery/proto/` como copias byte-idénticas y de solo lectura.
+  `src/grpc/proto.ts` y `src/grpc/authProto.ts` cargan los contratos en runtime
+  con `@grpc/proto-loader` (`keepCase`, `longs`/`enums` como `Number`) y los tipan
+  a mano; el módulo de caché no declara los RPC de escritura ni la credencial
+  interna. No se edita ningún `.proto` ajeno y no se crea uno propio.
+- **Verificación:** unitarias **10/10**, contrato **3/3**, `typecheck`, `lint` y
+  `format` en verde. Sin BD y sin cambios en otros servicios.
+- Siguiente tarea: T-004 (cliente MongoDB).
