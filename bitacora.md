@@ -1030,3 +1030,18 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** unitarias **16/16**, `typecheck`, `lint` y `format` en verde.
   La comprobación real en Atlas queda `[BD-PENDIENTE]` para T-016.
 - Siguiente tarea: T-006 (utilidades transversales y errores).
+
+## 2026-11-25 — T-006: utilidades transversales y errores
+
+- **Prueba primero:** `api-delivery/test/unit/problem.test.ts` (FR-011/NFR-003)
+  escrito antes de los módulos; `pnpm test` falló con `Cannot find module
+  '../../src/errors/ErrorNegocio.js'` (rojo).
+- **Cambio:** `src/errors/ErrorNegocio.ts` y `src/lib/{problem,requestId,context,logger}.ts`
+  fijan los códigos estables (`AUTH_TOKEN_INVALID`, `FORBIDDEN`,
+  `VALIDATION_ERROR`, `CACHE_UNAVAILABLE`, `SERVICE_NOT_READY`,
+  `INTERNAL_ERROR`, `BAD_REQUEST`) y su HTTP, el cuerpo `problem+json` sin
+  detalles internos en 500, el `x-request-id` seguro, los tipos `UserContext`,
+  `AccessClaims` y `TokenClaims`, y el logger pino con redacción de secretos.
+- **Verificación:** unitarias **25/25**, `typecheck`, `lint` y `format` en verde.
+  `UserContext` no incluye `Idempotency-Key` (fuera de alcance en `020`).
+- Siguiente tarea: T-007 (cliente `auth-service`).
