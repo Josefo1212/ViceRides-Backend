@@ -1088,3 +1088,19 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** unitarias **29/29**, `typecheck`, `lint` y `format` en verde;
   contrato sigue en **12/12**. Sin BD y sin cambios en `auth-service`.
 - Siguiente tarea: T-010 (motor de reflexión local).
+
+## 2026-11-25 — T-010: motor de reflexión local
+
+- **Prueba primero:** `api-delivery/test/unit/security.test.ts` (FR-008/AC-010/AC-011)
+  y sus fixtures (BO de prototipo, BO con método flecha y auxiliar loader)
+  escritos antes del módulo; `pnpm test` falló con `Cannot find module
+  '../../src/security/Security.js'` (rojo).
+- **Cambio:** `src/security/Security.ts` implementa `refreshBo()` (escaneo en
+  PascalCase de `src/bo/<Subsistema>/<Clase>.ts`, `BoMap`/`ClaseCache`) y
+  `executeMethod()`: valida `^[A-Za-z0-9]+$`, bloquea `constructor`, exige método
+  propio del prototipo y ejecuta `new Clase(db, userContext)`. Las validaciones
+  ocurren antes de cualquier `import()`. No contiene RBAC local, revocaciones ni
+  `request`/`reply` de Fastify.
+- **Verificación:** unitarias **36/36**, contrato **12/12**, `typecheck`, `lint` y
+  `format` en verde. Sin BD y sin cambios en otros servicios.
+- Siguiente tarea: T-011 (DTO y BO de verificación).
