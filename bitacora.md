@@ -1153,3 +1153,18 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   `format` en verde. El gateway no se modifica y sigue respondiendo `503` en
   `/api/delivery/execute`. Sin BD real.
 - Siguiente tarea: T-014 (arranque fail-fast y apagado ordenado).
+
+## 2026-11-25 — T-014: arranque fail-fast y apagado ordenado
+
+- **Prueba primero:** `api-delivery/test/unit/index.test.ts` (FR-013/AC-003/AC-004/AC-015/Q2)
+  escrito antes del módulo; `pnpm test` falló con `Cannot find module
+  '../../src/index.js'` (rojo).
+- **Cambio:** `src/index.ts` expone `startServer()` inyectable: config →
+  `db.connect`/`ping`/`ensureIndexes` → `getJwks` → `JwtVerifier` →
+  `security.refreshBo()` → `buildApp()` → `listen()`; `readiness` se activa solo
+  tras escuchar. Cualquier fallo previo cierra Mongo y propaga (exit ≠ 0).
+  `createShutdown()` cierra HTTP → canales gRPC → Mongo una sola vez ante
+  `SIGTERM`/`SIGINT`, con `exit(0)` y sin repetir el cierre.
+- **Verificación:** unitarias **68/68**, contrato **12/12**, `typecheck`, `lint` y
+  `format` en verde. El cierre de MongoDB real queda `[BD-PENDIENTE]` (T-016).
+- Siguiente tarea: T-015 (DML RBAC de `GET_DELIVERY_CONTEXT`).

@@ -3,7 +3,7 @@ import type { Config } from './config/env.js';
 import type { Database } from './database/Database.js';
 import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
-import { createAuthClient } from './grpc/AuthClient.js';
+import { createAuthClient, type AuthClient } from './grpc/AuthClient.js';
 import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
@@ -24,6 +24,7 @@ export interface AppOptions {
   readonly jwtVerifier: JwtVerifier;
   readonly security?: Security;
   readonly cache?: CacheClient;
+  readonly auth?: AuthClient;
   readonly readiness?: Readiness;
 }
 
@@ -72,10 +73,12 @@ export const buildApp = (options: AppOptions) => {
       address: options.config.CACHE_GRPC_ADDRESS,
       timeoutMs: options.config.CACHE_GRPC_TIMEOUT_MS,
     });
-  const auth = createAuthClient({
-    address: options.config.AUTH_GRPC_ADDRESS,
-    timeoutMs: options.config.AUTH_GRPC_TIMEOUT_MS,
-  });
+  const auth =
+    options.auth ??
+    createAuthClient({
+      address: options.config.AUTH_GRPC_ADDRESS,
+      timeoutMs: options.config.AUTH_GRPC_TIMEOUT_MS,
+    });
   const readiness = options.readiness ?? { ready: false };
 
   app.decorate('security', security);
