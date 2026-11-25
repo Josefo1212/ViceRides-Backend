@@ -1016,3 +1016,17 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** unitarias **13/13**, `typecheck`, `lint` y `format` en verde.
   El `ping` real contra MongoDB queda `[BD-PENDIENTE]` (T-016).
 - Siguiente tarea: T-005 (`schemaVersion` e índices en código).
+
+## 2026-11-25 — T-005: versión de esquema e índices en código
+
+- **Prueba primero:** `api-delivery/test/unit/schema-version.test.ts`
+  (FR-004/AC-003/AC-014) escrito antes del módulo; `pnpm test` falló con
+  `Cannot find module '../../src/lib/schemaVersion.js'` (rojo).
+- **Cambio:** `src/lib/schemaVersion.ts` fija `SCHEMA_VERSION = 1` y declara en
+  código el índice único de `schema_meta` y su documento (`_id: 'delivery'`,
+  `schemaVersion`, `estado: 'ACTIVO'`, `createdAt`, `updatedAt` ISO-8601 UTC)
+  mediante un `upsert` idempotente. El documento no lleva `email` porque es
+  metadata técnica (Art. 2.3). Sin migraciones destructivas.
+- **Verificación:** unitarias **16/16**, `typecheck`, `lint` y `format` en verde.
+  La comprobación real en Atlas queda `[BD-PENDIENTE]` para T-016.
+- Siguiente tarea: T-006 (utilidades transversales y errores).

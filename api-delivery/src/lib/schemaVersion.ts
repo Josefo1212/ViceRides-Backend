@@ -1,0 +1,42 @@
+import type { Db } from 'mongodb';
+
+/** Versión del contrato de documentos de `db_delivery` (FR-004). */
+export const SCHEMA_VERSION = 1;
+
+/** Identificador fijo del documento único de metadata técnica. */
+export const SCHEMA_META_ID = 'delivery';
+
+export const SCHEMA_META_COLLECTION = 'schema_meta';
+
+export interface SchemaMetaDocument {
+  _id: string;
+  schemaVersion: number;
+  estado: 'ACTIVO';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Declara los índices en código y deja el documento de versión listo antes de
+ * que `/readyz` indique que el servicio está listo (Art. 2.3). Idempotente: el
+ * `upsert` usa siempre el mismo `_id`, por lo que un segundo arranque no duplica
+ * nada. `schema_meta` no lleva `email` porque no representa a una persona.
+ */
+export const ensureIndexes = async (db: Db): Promise<void> => {
+  const collection = db.collection<SchemaMetaDocument>(SCHEMA_META_COLLECTION);
+  await collection.createIndex({ _id: 1 }, { unique: true, name: 'schema_meta_id' });
+
+  const now = new Date().toISOString();
+  await collection.updateOne(
+    { _id: SCHEMA_META_ID },
+    {
+      $setOnInsert: {
+        schemaVersion: SCHEMA_VERSION,
+        estado: 'ACTIVO',
+        createdAt: now,
+      },
+      $set: { updatedAt: now },
+    },
+    { upsert: true },
+  );
+};
