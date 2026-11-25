@@ -1136,3 +1136,20 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** unitarias **50/50**, `typecheck`, `lint` y `format` en verde.
   Sin BD y sin cambios en otros servicios.
 - Siguiente tarea: T-013 (rutas HTTP y composition root).
+
+## 2026-11-25 — T-013: rutas HTTP y composition root
+
+- **Prueba primero:** `api-delivery/test/unit/app.test.ts` (FR-009/FR-012/AC-005…AC-011/AC-017)
+  escrito antes de los módulos; `pnpm test` falló con `Cannot find module
+  '../../src/app.js'` (rojo).
+- **Cambio:** `src/app.ts` construye el grafo de forma síncrona (JWT cargado por
+  `index.ts`), adopta/genera `x-request-id` y traduce errores a
+  `application/problem+json`. `src/routes/routes.ts` expone `POST /execute` con
+  los tres `preHandler` en orden y responde `{ ok: true, data }`;
+  `src/routes/health.ts` expone `/healthz` y un `/readyz` ligado al estado
+  compartido (mongo/índices/JWKS). Sin WebSocket, auditoría, `Idempotency-Key`
+  ni `/api/delivery/` propio (Q6/Q7).
+- **Verificación:** unitarias **63/63**, contrato **12/12**, `typecheck`, `lint` y
+  `format` en verde. El gateway no se modifica y sigue respondiendo `503` en
+  `/api/delivery/execute`. Sin BD real.
+- Siguiente tarea: T-014 (arranque fail-fast y apagado ordenado).
