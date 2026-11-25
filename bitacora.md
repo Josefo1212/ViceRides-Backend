@@ -971,3 +971,19 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** `pnpm test` **3/3**, `pnpm run typecheck`, `pnpm run lint` y
   `pnpm run format` en verde. Sin BD, sin gRPC y sin cambios en otros servicios.
 - Siguiente tarea: T-002 (configuración Zod y `.env.example`).
+
+## 2026-11-25 — T-002: configuración Zod y `.env.example`
+
+- **Prueba primero:** `api-delivery/test/unit/env.test.ts` (AC-002/FR-002)
+  escrito primero; `pnpm test` falló con `Cannot find module
+  '../../src/config/env.js'` (rojo).
+- **Cambio:** `src/config/env.ts` carga `.env` con dotenv y valida con Zod una
+  configuración inmutable: HOST/PORT (3003), direcciones y timeouts gRPC de auth
+  y cache, `JWT_ISSUER`/`JWT_AUDIENCE` obligatorias, `MONGODB_URI`, `MONGODB_DB`
+  (`db_delivery`), pool/timeout y `MONGODB_TEST_URI` opcional. `ConfigError`
+  nombra la variable sin imprimir valores. `.env.example` documenta todo sin
+  secretos y hace constar que **no existe `DATABASE_URL`** (sin Neon).
+- **Verificación:** `pnpm test` **10/10**, `typecheck`, `lint` y `format` en
+  verde. La configuración nunca expone valores sensibles ni acepta variables
+  de PostgreSQL. Sin BD, sin gRPC y sin cambios en otros servicios.
+- Siguiente tarea: T-003 (copias de `.proto` y carga en runtime).
