@@ -1120,3 +1120,19 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   El motor de T-010 registra `Delivery_Contexto` y ejecuta el BO con un doble de
   BD que falla si se consulta. Sin BD real y sin cambios en otros servicios.
 - Siguiente tarea: T-012 (middlewares del pipeline).
+
+## 2026-11-25 — T-012: middlewares del pipeline
+
+- **Prueba primero:** `api-delivery/test/unit/middlewares.test.ts`
+  (FR-009/FR-011/AC-005…AC-009) escrito antes de los módulos; `pnpm test` falló
+  con `Cannot find module '../../src/middlewares/authRbac.js'` (rojo).
+- **Cambio:** `src/middlewares/verifyJwt.ts` verifica el token localmente y fija
+  `userContext`/`accessClaims`; `authRbac.ts` resuelve la `action` por gRPC con
+  `x-request-id`, mapea `REVOKED` → 401, `FORBIDDEN`/`UNKNOWN_ACTION` → 403 y
+  fallo de transporte → 503 (`CACHE_UNAVAILABLE`), fijando el descriptor del
+  response; `validate.ts` aplica el esquema Zod estricto por `action` y bloquea
+  las `actions` sin registro con 500. Orden estricto JWT → RBAC → validación;
+  sin mapas RBAC locales ni auditoría (Q7).
+- **Verificación:** unitarias **50/50**, `typecheck`, `lint` y `format` en verde.
+  Sin BD y sin cambios en otros servicios.
+- Siguiente tarea: T-013 (rutas HTTP y composition root).
