@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+  protobufjs: true
+# pnpm 12: los scripts de build se aprueban explícitamente en este archivo.
+# esbuild lo usa Vitest; protobufjs lo usa @grpc/proto-loader.

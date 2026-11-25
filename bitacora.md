@@ -954,3 +954,20 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   la DML autorizada.
 - Siguiente compuerta: aprobación de `tasks.md` para ejecutar T-001 (prueba que
   falla y un commit por tarea).
+
+## 2026-11-25 — T-001: andamiaje de `api-delivery`
+
+- El responsable autorizó arrancar la implementación; `tasks.md` queda aprobado.
+- **Prueba primero:** `api-delivery/test/unit/smoke.test.ts` (AC-001/FR-001)
+  escrito antes que el proyecto; `pnpm --dir api-delivery exec vitest run
+  test/unit/smoke.test.ts` falló con `Command "vitest" not found` (rojo).
+- **Cambio:** proyecto pnpm autónomo en `api-delivery/` con `package.json`
+  (ESM, Node ≥22, pnpm 12.21.0, stack aprobado en Q8: Fastify 5, `mongodb` 7.9.1,
+  gRPC, `jose`, `pino`, Zod; sin workspaces ni dependencias locales), lockfile,
+  `tsconfig.json` strict, ESLint, Prettier, Vitest, `.gitignore` y `.env` ignorado.
+  `pnpm-workspace.yaml` declara `onlyBuiltDependencies` (`esbuild`, `protobufjs`)
+  porque pnpm 12 exige aprobar los scripts de build. `src/lib/service.ts` expone
+  `SERVICE_NAME`, que usará el logger (T-006). Sin Docker, `.env` ni secretos.
+- **Verificación:** `pnpm test` **3/3**, `pnpm run typecheck`, `pnpm run lint` y
+  `pnpm run format` en verde. Sin BD, sin gRPC y sin cambios en otros servicios.
+- Siguiente tarea: T-002 (configuración Zod y `.env.example`).
