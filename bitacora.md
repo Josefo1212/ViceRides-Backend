@@ -1003,3 +1003,16 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** unitarias **10/10**, contrato **3/3**, `typecheck`, `lint` y
   `format` en verde. Sin BD y sin cambios en otros servicios.
 - Siguiente tarea: T-004 (cliente MongoDB).
+
+## 2026-11-25 — T-004: cliente MongoDB
+
+- **Prueba primero:** `api-delivery/test/unit/database.test.ts` (FR-003/AC-003)
+  escrito antes del módulo; `pnpm test` falló con `Cannot find module
+  '../../src/database/Database.js'` (rojo).
+- **Cambio:** `src/database/Database.ts` encapsula el driver oficial `mongodb`
+  con `connect`/`ping`/`db`/`collection`/`close`, pool (`maxPoolSize`) y timeout
+  de selección configurables; connect y close idempotentes y un `factory` inyectable
+  para probar sin Atlas. Sin ORM y sin importar nada de PostgreSQL/Neon.
+- **Verificación:** unitarias **13/13**, `typecheck`, `lint` y `format` en verde.
+  El `ping` real contra MongoDB queda `[BD-PENDIENTE]` (T-016).
+- Siguiente tarea: T-005 (`schemaVersion` e índices en código).
