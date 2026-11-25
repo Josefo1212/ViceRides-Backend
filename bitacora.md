@@ -1045,3 +1045,18 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** unitarias **25/25**, `typecheck`, `lint` y `format` en verde.
   `UserContext` no incluye `Idempotency-Key` (fuera de alcance en `020`).
 - Siguiente tarea: T-007 (cliente `auth-service`).
+
+## 2026-11-25 — T-007: cliente gRPC de `auth-service`
+
+- **Prueba primero:** `api-delivery/test/contract/auth-client.test.ts`
+  (FR-006/AC-004/Q5) escrito antes del cliente; `pnpm run test:contract` falló
+  con `Cannot find module '../../src/grpc/AuthClient.js'` (rojo).
+- **Cambio:** `src/grpc/AuthClient.ts` expone `getJwks` y `getUserContext` sobre
+  un servidor gRPC real en pruebas, con deadline configurado, metadata
+  `x-request-id` y cierre del canal. `getUserContext` queda disponible desde
+  `020` pero **sin cablear** en ningún BO hasta `021` (Q5). Sin HTTP entre
+  servicios y sin par de claves propio.
+- **Verificación:** unitarias **25/25**, contrato **6/6** (JWKS, contexto,
+  propagación de metadata y `DEADLINE_EXCEEDED`), `typecheck`, `lint` y `format`
+  en verde. Sin BD y sin cambios en `auth-service`.
+- Siguiente tarea: T-008 (cliente de `cache-service`).
