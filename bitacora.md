@@ -1074,3 +1074,17 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   los tres `reason`, fallo de transporte y ausencia de RPC de escritura),
   `typecheck`, `lint` y `format` en verde.
 - Siguiente tarea: T-009 (`JwtVerifier` con JWKS por gRPC).
+
+## 2026-11-25 — T-009: verificación local del JWT
+
+- **Prueba primero:** `api-delivery/test/unit/jwt-verifier.test.ts`
+  (FR-007/AC-004/AC-005) escrito antes del módulo; `pnpm test` falló con
+  `Cannot find module '../../src/services/JwtVerifier.js'` (rojo).
+- **Cambio:** `src/services/JwtVerifier.ts` obtiene el JWKS por gRPC al crear el
+  verificador (fail-fast), cachea las claves, valida EdDSA/`iss`/`aud`/exp y
+  extrae `TokenClaims`. Ante un `kid` desconocido refresca una sola vez. Los
+  tokens inválidos se traducen a `ErrorNegocio.tokenInvalid()` (401). Sin par de
+  claves propio y sin HTTP entre servicios.
+- **Verificación:** unitarias **29/29**, `typecheck`, `lint` y `format` en verde;
+  contrato sigue en **12/12**. Sin BD y sin cambios en `auth-service`.
+- Siguiente tarea: T-010 (motor de reflexión local).
