@@ -1104,3 +1104,19 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** unitarias **36/36**, contrato **12/12**, `typecheck`, `lint` y
   `format` en verde. Sin BD y sin cambios en otros servicios.
 - Siguiente tarea: T-011 (DTO y BO de verificación).
+
+## 2026-11-25 — T-011: DTO y BO de verificación
+
+- **Prueba primero:** `api-delivery/test/unit/actions.test.ts` y
+  `test/unit/contexto.test.ts` (FR-010/AC-009/AC-010/AC-011) escritos antes de
+  los módulos; `pnpm test` falló con `Cannot find module
+  '../../src/dtos/actions.js'` y `'../../src/bo/Delivery/Contexto.js'` (rojo).
+- **Cambio:** `src/dtos/actions.ts` registra solo `GET_DELIVERY_CONTEXT` con
+  `z.strictObject({})` y expone `schemaFor`; `src/bo/Delivery/Contexto.ts`
+  implementa `miContexto()` como método propio del prototipo y devuelve
+  `{ userId, perfiles, requestId }` desde el `UserContext`. Sin consultas a
+  MongoDB ni llamadas a `GetUserContext` en el camino caliente (Q5).
+- **Verificación:** unitarias **43/43**, `typecheck`, `lint` y `format` en verde.
+  El motor de T-010 registra `Delivery_Contexto` y ejecuta el BO con un doble de
+  BD que falla si se consulta. Sin BD real y sin cambios en otros servicios.
+- Siguiente tarea: T-012 (middlewares del pipeline).
