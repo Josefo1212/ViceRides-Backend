@@ -870,3 +870,87 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   puerto antes de arrancar. `structure.test.mjs` comprueba los cuatro mapas.
 - Los archivos `.env` no se versionan: solo se commitean el guard, la prueba y
   esta bitácora. Sin secretos nuevos ni cambios en la configuración de BD.
+
+## 2026-11-25 — Compuerta de Spec de `020-base-delivery` abierta (borrador)
+
+- El responsable confirmó que, aunque todavía **no existe la base de datos no
+  relacional** (MongoDB Atlas `db_delivery`), se avanza con `api-delivery`. Se
+  eligió abrir solo la spec, sin plan, tasks ni código de producción.
+- **`api-delivery/specs/020-base-delivery/spec.md` creado** (borrador,
+  gitignored; el registro versionado es esta entrada). **Compuerta de Spec
+  pendiente de aprobación**. Alcance: proyecto pnpm autónomo en `:3003`,
+  configuración Zod, cliente `mongodb` con `schemaVersion`/`schema_meta` e
+  índices en código, copias de solo lectura de `auth.proto`/`cache.proto`,
+  clientes gRPC (solo lectura), verificación local del JWT con JWKS por gRPC,
+  motor de reflexión local, pipeline `verifyJwt → authRbac → validate →
+  executeMethod` y `/healthz`/`/readyz`.
+- **Dependencia bloqueante documentada:** los AC que requieren MongoDB se
+  marcan `[BD-PENDIENTE]` y no se cuentan como superados; las pruebas de
+  integración se omiten con aviso hasta que exista una BD de **desarrollo**
+  (nunca producción ni DW, ADR-0001/Art. 6.2). Mientras tanto se prueban con
+  dobles en proceso (AC-016).
+- **Propuesta sujeta a aprobación (Q1):** `action` de verificación
+  `GET_DELIVERY_CONTEXT` → `Delivery.Contexto.miContexto` para los 9 perfiles,
+  con DML `auth-service/db/migrations/013_delivery_actions.sql` y recarga del
+  RBAC (Art. 9.5). Quedan abiertas las decisiones Q1…Q8 de la spec (fail-fast,
+  variable de pruebas, `schema_meta`, gateway, WS/auditoría y dependencias).
+- **Fuera de alcance:** gateway/RPC `Execute` de delivery (hoy `/api/delivery/`
+  da `503`), colecciones de negocio, Docker y cualquier escritura en Neon. No
+  se han tocado `constitucion.md`, `.proto`, migraciones, `cache-service` ni
+  código existente. Siguiente compuerta: aprobación de la Spec para escribir el
+  plan.
+
+## 2026-11-25 — Spec de `020-base-delivery` aprobada; Plan abierto (borrador)
+
+- El responsable aprobó la Spec **con las recomendaciones Q1…Q8**; la `spec.md`
+  queda marcada como aprobada y las decisiones ya no están abiertas. En
+  particular, **Q1** autoriza bajo el Art. 9.5 la `action`
+  `GET_DELIVERY_CONTEXT` → `Delivery.Contexto.miContexto` (9 perfiles) y la DML
+  `auth-service/db/migrations/013_delivery_actions.sql`, con recarga del RBAC.
+- **Artefactos de Plan creados** (gitignored; registro versionado en esta
+  entrada): `plan.md`, `data-model.md` y
+  `contracts/{http-actions,grpc-consumed,db-migration}.md`. **Compuerta de Plan
+  pendiente de aprobación**: no se ha escrito `tasks.md` ni código de
+  producción.
+- **Diseño desarrollado en el Plan:** arranque fail-fast (Mongo → índices →
+  JWKS → `refreshBo` → `listen`); `schemaVersion = 1` y colección
+  `schema_meta`; clientes gRPC de solo lectura (`GetJwks`, `GetUserContext`
+  disponible, `ResolveAndAuthorizeAction`); `JwtVerifier` con JWKS por gRPC;
+  motor de reflexión local; pipeline
+  `verifyJwt → authRbac → validate → executeMethod`; DTO estricto para la
+  `action` de verificación; `/healthz`/`/readyz` y apagado ordenado.
+- **Pruebas:** unitarias y de contrato sin BD (dobles gRPC reales sobre los
+  mismos `.proto`); integración condicionada a `MONGODB_TEST_URI` (Q3), omitida
+  con aviso mientras no exista Atlas de desarrollo. Los AC `[BD-PENDIENTE]`
+  siguen sin contarse como superados.
+- **Fronteras confirmadas:** sin `proto/delivery.proto`, sin ruta
+  `/api/delivery/execute` en el gateway (Q6), sin WS ni auditoría (Q7), sin
+  Docker, sin Neon y sin cambios en `cache-service` ni en `.proto` ajenos.
+  Catálogo esperado tras la DML `013`: **45 actions / 131 permisos**.
+- Siguiente compuerta: aprobación del Plan para escribir `tasks.md` (T-001 en
+  adelante, prueba primero y un commit por tarea).
+
+## 2026-11-25 — Plan de `020-base-delivery` aprobado; Tasks abiertas (borrador)
+
+- El responsable aprobó el Plan (`plan.md`, `data-model.md` y `contracts/`), que
+  quedan marcados como aprobados. Se abre **`tasks.md` como borrador**, con la
+  compuerta de Tasks **pendiente de aprobación**: **no se ha escrito código de
+  producción ni ejecutado ninguna tarea**.
+- **17 tareas (T-001…T-017)** en tres bloques: cimientos (andamiaje pnpm,
+  configuración Zod, `.proto` ajenos, cliente MongoDB, `schema_meta`, utilidades
+  y errores), seguridad/camino de ejecución (clientes gRPC, `JwtVerifier`, motor
+  de reflexión, DTO/BO, middlewares, rutas/health y arranque/shutdown) y
+  datos/verificación (DML `013`, integración condicionada y cierre de DoD).
+  Cada una nombra prueba primero, `FR`/`AC`, dependencias, `[P]` cuando es
+  paralelizable y su commit (`feat(delivery): ... [T-00N]`).
+- **T-015** es la única tarea fuera de `api-delivery`: la DML ya aprobada
+  `auth-service/db/migrations/013_delivery_actions.sql`, con recarga del RBAC en
+  `cache-service` y verificación 45 actions / 131 permisos (AC-013).
+- **Sin MongoDB:** T-004/T-005/T-014/T-016 conservan criterios
+  `[BD-PENDIENTE]`; las pruebas de integración se omiten con aviso si falta
+  `MONGODB_TEST_URI` y nunca apuntan a producción ni al DW (Q2/Q3).
+- **Fronteras sin cambios:** sin gateway ni RPC `Execute` de delivery, sin
+  `.proto` propios, sin WS/auditoría, sin Docker y sin escritura en Neon salvo
+  la DML autorizada.
+- Siguiente compuerta: aprobación de `tasks.md` para ejecutar T-001 (prueba que
+  falla y un commit por tarea).

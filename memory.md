@@ -1,52 +1,166 @@
 # Memoria del Proyecto — ViceRides Backend
 
-Contexto persistente para sesiones de trabajo (alineado con `constitucion.md` y `agent.md`).
+Contexto persistente para sesiones de trabajo (alineado con
+`constitucion.md` v5.0.0 y `agent.md`). **Fuente de verdad para el estado
+actual:** `bitacora.md`; este archivo es un resumen, no una norma.
 
 ---
 
 ## 1. Estado actual del repositorio
 
-- **Fase actual:** Fase 1 — `auth-service`. Specs **`001-auth-schema`**, **`002-registro-login`** y **`003-jwt-refresh` implementadas y verificadas**. Siguiente: **`004-security-engine`** (nueva spec → compuerta de Spec).
+- **Fase actual:** Fase 4 — `api-delivery`. La spec y el Plan de
+  `api-delivery/specs/020-base-delivery/` fueron **aprobados el 2026-11-25**
+  (Spec con Q1…Q8; Plan con `plan.md`, `data-model.md` y `contracts/`). Se abrió
+  `tasks.md` como **borrador pendiente de aprobación** (T-001…T-017). No se ha
+  escrito código de producción ni ejecutado ninguna tarea.
+- **Restricción vigente:** todavía **no existe** la base de datos no relacional
+  (MongoDB Atlas `db_delivery`). Los AC que la requieren están marcados
+  `[BD-PENDIENTE]`; las pruebas de integración se omiten con aviso hasta que
+  exista una BD de **desarrollo** (nunca producción ni DW).
 - **Orden de implementación (`constitucion.md` Art. 9.6 y `agent.md` §7):**
-  `auth-service` → `api-viajes` → `api-delivery` → `etl-worker`.
-- **Artefactos vigentes:** `auth-service/specs/001-auth-schema/{spec.md,plan.md,data-model.md,tasks.md}`, `auth-service/specs/002-registro-login/{…}` y `auth-service/specs/003-jwt-refresh/{…}`.
-- **002 (implementado):** `POST /register` (alta atómica persona + usuario + `usuario_perfil` con perfil `Pasajero`) y la **lógica** de login con argon2id y bloqueo por intentos (BO `Usuario`); `/login` lo expone `003`. Sin tokens, sin `actions`, sin migraciones. Contrato HTTP en inglés `camelCase`; dominio en español.
-- **003 (implementado):** `POST /login` (expone la verificación de 002 y emite la sesión), `POST /refresh` (rotación con detección de reutilización), `POST /logout` (revoca familia + `jti`) y `GET /.well-known/jwks.json`. Access token **EdDSA** en el cuerpo; refresh **opaco** solo en cookie `HttpOnly` (`vr_refresh`, `Path=/api/auth`); `RevokedTokensSet` en RAM; `AUTH_REFRESH_INVALID` (401). **Sin migraciones** (tabla `refresh_token` del baseline). Claves JWT de desarrollo en `auth-service/.env` (gitignored).
-- **Constitución vigente:** `constitucion.md` **v3.0.0**.
-- **Código de 001:** `auth-service/src/{config,errors,lib,database,bo/Security,security,routes,app.ts,index.ts}`, `scripts/db-migrate.mjs` y `test/{unit,integration}`. Verde: lint, typecheck, format, 9 unitarias y 5 de integración (Neon).
-- **Código de 002:** `src/config/env.ts` (argon2/bloqueo), `src/services/PasswordService.ts`, `src/bo/Security/{lockout.ts,Usuario.ts,loader.ts,queries.yaml}`, `src/dtos/{registro,login}.dto.ts`, `src/errors/ErrorNegocio.ts` (+5 códigos), `src/routes/authRoutes.ts` (`POST /register`), `scripts/copy-assets.mjs`. Verde: lint, typecheck, format, **28 unitarias** y **17 de integración** (Neon); build + humo del `dist/` OK.
-- **Código de 003:** `src/config/env.ts` (JWT/cookie + normalización del PEM), `src/services/JwtService.ts` (EdDSA + JWKS), `src/security/RevokedTokensSet.ts`, `src/bo/Security/Sesion.ts` (rotación transaccional y revocación de familia), `src/bo/Security/queries.yaml` (+6 sentencias), `src/errors/ErrorNegocio.ts` + `src/lib/problem.ts` (`AUTH_REFRESH_INVALID` 401), `src/routes/authRoutes.ts` (`/login`, `/refresh`, `/logout`, `/.well-known/jwks.json`), `src/app.ts` (registra `@fastify/cookie` y construye JWT/revocados). Verde: lint, typecheck, format, **42 unitarias** y **28 de integración** (Neon); build + humo del `dist/` OK.
-- **Nota de stack:** `typescript` fijado en **6.0.3** (TS 7.x no es soportado todavía por `typescript-eslint`).
-- **Entorno de desarrollo:** la BD de desarrollo (Neon) tiene el esquema pero **sin datos semilla**; las pruebas de integración crean y limpian sus propios datos (incluido el perfil `Pasajero` si falta) y se ejecutan con `fileParallelism: false`.
-- **Estilo de código:** toda función se declara como **flecha** (`const fn = (…) => …`); sintaxis moderna, estándar y eficiente, sin relleno. **Excepción:** métodos de clase (los BO deben vivir en el prototipo, Art. 4.5). Documentado en `agent.md` §6.
+  `cache-service` → `auth-service` → `api-viajes` → `api-delivery` →
+  `etl-worker`. La infraestructura global (Fase 0) se cerró y se reabrió para la
+  enmienda del gateway; hoy está cerrada.
+- **Servicios terminados y verificados:**
+  - `cache-service`: specs `030-cache-carga` y `031-cache-grpc`. Dueño de
+    `proto/cache.proto`; RAM con `ActionMap`, `PermissionMethodMap`,
+    `RevokedTokensSet` y `RevokedUsersMap`. Solo `SELECT` a RBAC en Neon.
+  - `auth-service`: specs `001`…`009` (schema, registro/login, JWT/refresh,
+    motor de reflexión, cliente de cache, RBAC admin, `proto/auth.proto`,
+    hardening/auditoría, menú por perfil). Sin estado en RAM.
+  - `api-viajes`: specs `010`…`016` (motor `execute`, zonas, flota, viaje y WS,
+    pagos y calificaciones). Dueño de `proto/viajes.proto`; gRPC `:50053`.
+  - `gateway/`: Fase 0 cerrada (`001-gateway-http-grpc`). Nginx es el borde
+    HTTP/WS `:8080`; el traductor `gateway/src/` en `127.0.0.1:3000` convierte
+    solo los dos `POST /execute` a gRPC y no valida JWT/RBAC.
+- **Sin implementar:** `api-delivery` (solo `db/migrations/` y `specs/` vacíos)
+  y `etl-worker` (Fase 5).
+- **Catálogo RBAC en la BD de desarrollo:** tras la DML `012_rating_actions.sql`
+  y la recarga en `cache-service`, **44 actions / 122 permisos**. Cualquier DML
+  nueva de `actions` exige aprobación (Art. 9.5) y recarga del cache.
+- **Últimas suites en verde registradas:** gateway **21/21**; cache-service
+  **42** unitarias / **13** de contrato / **12** de integración; auth-service
+  **115** / **22** / **162**; api-viajes **259** / **17** / **158** (8 casos de
+  humo manual omitidos). Todo contra Neon de desarrollo; sin producción ni DW.
+- **Mapa de puertos (cada servicio lo define en su `.env`, gitignored):**
+  traductor `127.0.0.1:3000`, Nginx `:8080`, auth `:3001` (gRPC `:50051`),
+  viajes `:3002` (gRPC `:50053`), cache `:3004` (gRPC `:50052`) y `:3003`
+  reservado para `api-delivery`. `scripts/check-ports.mjs` falla de inmediato
+  si algún puerto está ocupado antes de `pnpm dev`.
+- **Artefactos vigentes en la raíz:** `constitucion.md`, `agent.md`,
+  `bitacora.md`, `memory.md`, `db/init.sql`, `db/schema.dbml`,
+  `docker-compose.yml`, `gateway/`, `docs/adr/` (ADR-0001…0004), `archify/` y
+  `scripts/check-ports.mjs`.
 
 ## 2. Decisiones operativas vigentes
 
-- **Gestor de paquetes:** `pnpm` (lockfile independiente por microservicio; sin workspaces compartidos, Art. 1.5).
-- **Orquestación:** `docker-compose.yml`, `gateway/` y `docs/adr/` en la raíz; baseline global en `db/init.sql` y `db/schema.dbml`. **Docker diferido** (no entra en 001).
-- **Base de datos (ADR-0001):** una sola base en el schema `public`, **sin schemas `auth`/`viajes`, sin roles y sin triggers ni funciones almacenadas**. La lógica (incluido `updated_at`) vive en los BO.
-- **Migraciones:** **SQL plano numerado** `SERVICIO/db/migrations/NNN_nombre.sql` (número primero), solo hacia adelante; se descarta `node-pg-migrate`. `init.sql` es el baseline (una vez sobre base vacía). El control de lo aplicado es un **archivo local** `db/migrations/.migraciones-aplicadas` (en `.gitignore`), **no una tabla en la base**.
-- **Estructura de servicios (ADR-0002, Art. 5.2):** `bo/`, `config/`, `database/`, `dtos/`, `errors/`, `grpc/`, `lib/`, `middlewares/`, `routes/`, `security/`, `services/`, `app.ts`, `index.ts`; dependencias `routes`/`grpc`/`middlewares` → `security` → `bo` → `database`.
-- **Pruebas:** Vitest; integración contra la **BD de desarrollo en Neon**, **sin Testcontainers** (nunca producción ni DW).
-- **Specs:** cada microservicio gestiona su propia carpeta `specs/`.
-- **Documentación `.md`:** en raíz `constitucion.md`, `agent.md`, `bitacora.md`, `memory.md`; por servicio `specs/NNN-slug/` y `README.md`.
+- **Gestor de paquetes:** `pnpm`. Cada servicio es un proyecto autónomo con su
+  propio `package.json`, lockfile, configuración, pruebas y documentación; no
+  hay workspaces ni dependencias locales compartidas (Art. 1.5).
+- **Orquestación:** `docker-compose.yml` solo define el servicio `gateway`
+  (Nginx, `network_mode: host`), sin `build:` ni imágenes propias. Los
+  microservicios se ejecutan con `pnpm` (`pnpm dev` levanta cache, auth, viajes
+  y gateway). Dockerfiles, imágenes y scripts `docker:*` siguen diferidos.
+- **PostgreSQL (Neon):** una sola base en `public`, sin schemas por servicio,
+  sin roles, sin triggers ni funciones almacenadas (ADR-0001). SQL puro en
+  `queries.yaml` por subsistema, validado por `loader.ts` con Zod al arrancar.
+  Migraciones en SQL plano numerado `NNN_nombre.sql`, solo hacia adelante; el
+  control es el archivo local `.migraciones-aplicadas` (gitignored), no una
+  tabla. Integración contra la BD de desarrollo, sin Testcontainers.
+- **MongoDB (Atlas, `db_delivery`):** propiedad de `api-delivery`. El servicio
+  **no debe conectarse a Neon**; obtiene `email`/`ciudad` de `auth-service` por
+  gRPC (`GetUserContext`). Todo documento lleva `email` cuando aplique,
+  `createdAt`, `updatedAt`, `estado` y `schemaVersion`; montos en `Decimal128`;
+  índices declarados en código y en la spec; baja lógica sin borrado físico.
+- **Autorización:** `cache-service` es el único estado compartido en RAM y una
+  sola réplica. Todos los servicios —incluido `auth-service`— resuelven cada
+  `action` por el RPC `ResolveAndAuthorizeAction`; sin respuesta → `503` (falla
+  cerrado), revocado → `401`, sin permiso → `403`. Solo `auth-service` puede
+  invocar `RevokeToken`, `RevokeUserTokens` y `ReloadPermissions` con la
+  credencial interna en metadata.
+- **Identidad:** JWT EdDSA con JWKS público; los consumidores obtienen las
+  claves por gRPC (`GetJwks`) y verifican localmente. Refresh opaco guardado
+  solo como hash SHA-256, con rotación y detección de reutilización.
+- **Catálogo de `actions`:** `metodo.action` único en `UPPER_SNAKE_CASE`; lo
+  siembra `auth-service` con migraciones DML (nunca `api-viajes` ni delivery).
+  Después de cada DML hay que recargar el RBAC en `cache-service`, si no las
+  actions responden `UNKNOWN_ACTION`.
+- **Specs:** cada microservicio gestiona su propia carpeta `specs/`
+  (gitignored); el registro versionado de aperturas, cierres y decisiones es
+  `bitacora.md`. Flujo SDD con compuerta humana en Spec, Plan y Tasks.
+- **Diagrama:** `archify/` versiona la fuente JSON y el HTML entregado; se
+  regenera en el mismo commit de cualquier cambio importante de topología.
 
 ## 3. Stack técnico acordado
 
-- **Runtime / Lenguaje:** Node.js 22 LTS, TypeScript (`strict: true`), `pnpm`.
-- **HTTP / WS:** Fastify 5 + `@fastify/cookie` + `@fastify/websocket`.
-- **Validación:** Zod (DTO por `action`, configuración, catálogo de queries).
-- **gRPC:** `@grpc/grpc-js` + `@grpc/proto-loader` (`keepCase: true`), sin generación de código.
-- **PostgreSQL:** `pg`, SQL puro sin ORM, sentencias en `queries.yaml`; migraciones SQL plano.
-- **MongoDB:** driver oficial `mongodb`.
-- **Seguridad:** `jose` (EdDSA/RS256 + JWKS), `argon2` (argon2id), SHA-256 para refresh tokens.
-- **Observabilidad y pruebas:** `pino`, Vitest (sin Testcontainers), ESLint + Prettier, `tsc --noEmit`.
-- **Modelo de `actions`:** el cliente envía `{ action, params }` a `POST /<servicio>/execute`; `metodo.action` (UNIQUE) asocia la acción pública con `(subsistema, clase, metodo)`.
+- Node.js 22 LTS, TypeScript `strict: true`, `pnpm`, **TypeScript fijado en
+  6.0.3** (TS 7 aún no es soportado por `typescript-eslint`).
+- HTTP/WS: Fastify 5 (`@fastify/cookie`, `@fastify/websocket`). Validación con
+  Zod en la frontera; configuración validada al arrancar.
+- gRPC: `@grpc/grpc-js` + `@grpc/proto-loader` (`keepCase: true`), sin
+  generación de código; interfaces TypeScript escritas a mano. *Reflection*
+  solo fuera de producción.
+- PostgreSQL: `pg`, SQL puro sin ORM. MongoDB: driver oficial `mongodb`.
+- Seguridad: `jose` (EdDSA/JWKS), `argon2` (argon2id), SHA-256 para refresh.
+- Observabilidad y pruebas: `pino` JSON con `requestId`, Vitest (unitarias,
+  contrato e integración; sin Testcontainers), ESLint + Prettier,
+  `tsc --noEmit`.
 
 ## 4. Convenciones críticas a recordar
 
-- BD en español `snake_case`; código, `actions`, `params` y `.proto` en inglés `camelCase`; solo los BO traducen.
-- Flujo SDD obligatorio: `constitucion → spec → plan → tasks → implementación → verificación`, con compuerta humana en cada fase.
-- Nunca modificar `constitucion.md`, migraciones ya aplicadas, `.env` ni credenciales (Art. 9.5).
-- Nunca ejecutar pruebas o migraciones de desarrollo contra producción ni contra el DW.
-- ADR-0001 (base única en `public`, sin roles/triggers, pruebas sin Testcontainers) y ADR-0002 (estructura modular por subsistema) están **aprobados y aplicados** en `constitucion.md` **v3.0.0**.
+- BD en español `snake_case`; código, `actions`, `params` y `.proto` en inglés
+  `camelCase`. Solo los BO traducen entre ambos mundos.
+- Toda función se declara como **flecha**; la única excepción son los métodos
+  de clase, que **deben** vivir en el prototipo para el motor de reflexión
+  (Art. 4.5: `hasOwnProperty.call(Clase.prototype, metodo)`).
+- Sin spec aprobada no hay `plan.md`; sin plan aprobado no hay `tasks.md`; sin
+  tasks aprobadas no hay código. Prueba primero por `AC-xxx`, una tarea = un
+  commit (`feat(servicio): … [T-00N]`).
+- Nunca modificar `constitucion.md`, migraciones ya aplicadas, `.env`, ni
+  credenciales. Cambios de `.proto`, esquema de BD o catálogo de `actions`
+  requieren aprobación explícita del responsable.
+- Nunca ejecutar pruebas ni migraciones de desarrollo contra producción, Atlas
+  de producción ni el DW.
+- Nginx es el único borde HTTP/WS; entre servicios solo gRPC. El traductor del
+  gateway no valida JWT/RBAC y reenvía `authorization`, `x-request-id` e
+  `idempotency-key` como metadata.
+- Dinero: en HTTP como cadena decimal + `moneda`; en MongoDB como
+  `Decimal128`, nunca `Number` ni `float`. Fechas ISO-8601 UTC.
+- `updated_at`/`updatedAt` lo fija la aplicación en cada escritura y es la
+  marca de agua del ETL (Art. 8.1). Los estados se homologan en el ETL, no en
+  las aplicaciones (Art. 8.2).
+
+## 5. Spec y Plan aprobados; Tasks abiertas `020-base-delivery`
+
+- Spec y Plan **aprobados** el 2026-11-25: `spec.md` (Q1…Q8), `plan.md`,
+  `data-model.md` y `contracts/{http-actions,grpc-consumed,db-migration}.md`.
+  `tasks.md` está abierto como borrador con T-001…T-017; sin código.
+- Alcance: proyecto autónomo en `:3003`, configuración Zod, cliente `mongodb`
+  con `schemaVersion`/`schema_meta` e índices en código, copias de solo lectura
+  de `auth.proto`/`cache.proto`, clientes gRPC de solo lectura, `JwtVerifier`
+  con JWKS por gRPC, motor de reflexión local, pipeline
+  `verifyJwt → authRbac → validate → executeMethod` y healthchecks.
+- **Q1 aprobado:** `GET_DELIVERY_CONTEXT` → `Delivery.Contexto.miContexto` para
+  los 9 perfiles, con DML `auth-service/db/migrations/013_delivery_actions.sql`
+  y recarga del RBAC. Catálogo esperado: **45 actions / 131 permisos**.
+- Resto de decisiones aprobadas: fail-fast sin Mongo (Q2), `MONGODB_TEST_URI`
+  opcional (Q3), `schema_meta` + `SCHEMA_VERSION` (Q4), `getUserContext`
+  disponible desde `020` sin cablear (Q5), gateway y `.proto` propios después
+  (Q6), sin WS ni auditoría (Q7), dependencias aceptadas (Q8).
+- Fuera de alcance: gateway/RPC `Execute` de delivery (hoy `/api/delivery/`
+  responde `503`), colecciones de negocio, WS, auditoría, Docker y cualquier
+  escritura en Neon.
+
+## 6. Pendientes y próximos pasos
+
+1. Aprobar `tasks.md` de `020-base-delivery` (T-001…T-017, con prueba primero,
+   `[P]`, dependencias y un commit por tarea; T-015 es la DML de `auth-service`).
+2. Ejecutar T-001 en adelante con prueba que falla y verificar con dobles
+   mientras no exista MongoDB.
+3. Provisión de la BD de desarrollo de MongoDB para ejecutar los AC
+   `[BD-PENDIENTE]` y las pruebas de integración.
+4. En una spec posterior: `proto/delivery.proto`, RPC `Execute`, traductor y
+   ruta `/api/delivery/execute` del gateway (requiere aprobación de cambios de
+   contrato).
+5. Diferidos: `009-navegacion-perfiles` (menú/navegación), imágenes Docker de
+   microservicios, TLS/Cloudflare y Fase 5 (`etl-worker` + DW).
