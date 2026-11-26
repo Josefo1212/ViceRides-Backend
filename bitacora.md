@@ -1287,3 +1287,18 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   `OLTP_TEST_DSN` (`s`), `ruff check` y `mypy --strict src` en verde. Sin
   conexiones a Neon, Atlas ni DW.
 - Siguiente tarea: T-004 (conector Atlas con doble en memoria).
+
+## 2026-11-25 — T-004: conector Atlas de solo lectura
+
+- **Prueba primero:** `test/unit/atlas_extractor.test.py` (FR-004/AC-010)
+  escrito antes del módulo; `pytest` falló con `ModuleNotFoundError:
+  etl_worker.extract.atlas` (rojo).
+- **Cambio:** `extract/atlas.py` expone únicamente `find`, ordena por
+  `(updatedAt, _id)`, filtra por tupla cuando hay marca y normaliza `_id` a
+  cadena. Una colección ausente devuelve cero filas («sin cambios»), sin
+  excepción. `db_delivery` queda como base por defecto; no se modela ninguna
+  colección de negocio todavía.
+- **Verificación:** `pytest` **20/20**, 2 integraciones **omitidas** sin
+  `ATLAS_TEST_URI`/`OLTP_TEST_DSN`, `ruff check` y `mypy --strict src` en verde.
+  Sin conexiones a Atlas, Neon ni DW.
+- Siguiente tarea: T-005 (checkpoint atómico y reintento).
