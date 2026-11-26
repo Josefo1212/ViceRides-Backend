@@ -1242,3 +1242,16 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Compuerta de Tasks cerrada (2026-11-25):** el responsable aprobó
   `tasks.md`. Se inicia la implementación con un commit por tarea, sin DDL,
   sin migraciones y sin conexiones a Neon, Atlas ni DW.
+
+## 2026-11-25 — T-001: andamiaje Python del etl-worker
+
+- **Prueba primero:** `etl-worker/test/unit/smoke.test.py` (FR-001/AC-001)
+  escrito antes del paquete; `pytest` falló con `ModuleNotFoundError:
+  etl_worker` (rojo).
+- **Cambio:** proyecto Python 3.12 autónomo con `pyproject.toml` (`uv`,
+  pytest, ruff, mypy strict), `uv.lock`, `.python-version`, `.gitignore` y
+  `src/etl_worker/__init__.py`. Sin workspaces ni dependencias locales
+  compartidas; sin conexiones a BD ni al DW.
+- **Verificación:** `uv sync` instaló el entorno; `pytest` **2/2**, `ruff check`
+  y `mypy --strict src` en verde.
+- Siguiente tarea: T-002 (configuración fail-fast y `.env.example`).
