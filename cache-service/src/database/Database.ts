@@ -1,5 +1,5 @@
-import { Pool, type QueryResult, type QueryResultRow } from 'pg';
-import type { Config } from '../config/env.js';
+import type { Pool, QueryResult, QueryResultRow } from 'pg';
+import { createPool, type DatabaseConfig } from '../config/database.js';
 
 /**
  * Acceso a PostgreSQL con un único pool (endpoint *pooled* de Neon en runtime).
@@ -11,14 +11,12 @@ import type { Config } from '../config/env.js';
 export class Database {
   private readonly pool: Pool;
 
-  constructor(config: Config) {
-    this.pool = new Pool({
-      connectionString: config.DATABASE_URL,
-      max: config.DB_POOL_MAX,
-      connectionTimeoutMillis: config.DB_CONNECTION_TIMEOUT_MS,
-      statement_timeout: config.DB_STATEMENT_TIMEOUT_MS,
-      application_name: config.SERVICE_NAME,
-    });
+  /**
+   * Recibe el `Pool` creado en `config/database.ts`. Se admite también la
+   * configuración directa para no romper los arneses de integración existentes.
+   */
+  constructor(source: Pool | DatabaseConfig) {
+    this.pool = 'DATABASE_URL' in source ? createPool(source) : source;
   }
 
   query<T extends QueryResultRow = QueryResultRow>(

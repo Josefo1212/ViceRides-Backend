@@ -1454,3 +1454,12 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   trackeado. No se inició el servicio ni se conectó a Atlas.
 - Siguiente: levantar `auth-service`/`cache-service` (gRPC `:50051`/`:50052`)
   y después `pnpm --dir api-delivery run dev` para el humo real.
+
+## 2026-11-26 — Patrón payroll: conexión BD en cache-service
+
+- **Prueba primero:** `test/unit/database.test.ts` importó `createPool` desde
+  `src/config/database.ts` y falló con `Cannot find module` (rojo).
+- **Cambio:** nuevo `src/config/database.ts` con `DatabaseConfig` y `createPool`;
+  `Database.ts` recibe el `Pool` ya creado (acepta la configuración directa solo
+  para los arneses de integración existentes); `index.ts` hace el cableado.
+- **Verificación:** 44/44 unitarias, `typecheck`, `lint` y `format` en verde.

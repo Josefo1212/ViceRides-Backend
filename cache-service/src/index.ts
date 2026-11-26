@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 import { CacheStore } from './cache/CacheStore.js';
 import { buildSnapshot, loadQueryCatalog } from './cache/loader.js';
+import { createPool } from './config/database.js';
 import { ConfigError, loadConfig, type Config } from './config/env.js';
 import { Database } from './database/Database.js';
 import { createGrpcServer, type GrpcServer } from './grpc/server.js';
@@ -26,7 +27,7 @@ const bootstrap = async (): Promise<void> => {
   }
 
   const logger = createLogger({ level: config.LOG_LEVEL, serviceName: config.SERVICE_NAME });
-  const db = new Database(config);
+  const db = new Database(createPool(config));
   const queries = loadQueryCatalog(QUERIES_PATH);
   const store = new CacheStore();
 
