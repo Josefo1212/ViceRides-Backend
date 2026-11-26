@@ -1634,3 +1634,33 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   en esta tarea.
 - **Sigue pendiente:** T-016, humo HTTP con JWKS/gRPC de `auth-service`,
   validadores/índices de Mongo en código, `Decimal128`, gateway y transversales.
+
+## 2026-11-26 — T-016: integración MongoDB condicionada por `MONGODB_TEST_URI`
+
+- **Cambio:** nuevo `api-delivery/test/integration/test-db.ts` con una guarda
+  pura: sin variable, la suite se omite con aviso; exige esquema `mongodb`,
+  BD con sufijo `_test`, distinta de `MONGO_URI`/`MONGO_DB_NAME` y nunca
+  `admin`/`config`/`local`/`ViceGo`/`db_delivery`. Así Q3 impide apuntar a
+  producción o al DW aunque se copie la cadena principal.
+- **Arnés:** `test/integration/mongo.test.ts` levanta servidores gRPC reales en
+  `127.0.0.1:0` con los `.proto` de `auth-service` y `cache-service`, firma un
+  JWT EdDSA con claves efímeras y arranca `api-delivery` con `startServer`
+  contra la BD de prueba. Cubre `schema_meta` v2, BOs con `updated_at`, baja
+  lógica por email, `/healthz`, `/readyz`, `POST /execute` de extremo a extremo,
+  `401` sin token y `403` para una action desconocida. La limpieza solo borra
+  las fixtures con sufijo aleatorio.
+- **Prueba primero:** sin `MONGODB_TEST_URI`, `pnpm run test:integration`
+  terminó en verde: 6/6 de la guarda, 5 pruebas omitidas y el aviso explícito
+  en stderr. Sin marca AC-016 como superada en ese escenario.
+- **Ejecución real:** con `MONGODB_TEST_URI` derivada del cluster de desarrollo
+  y path `/db_delivery_test`, 11/11 en verde. Verificación posterior: 5
+  colecciones, 0 documentos de negocio, `schema_meta` con `schemaVersion=2` y
+  `estado=ACTIVO`; el fixture se limpió. No se usó `MONGO_URI`, producción ni
+  el DW.
+- **Documentación:** `api-delivery/README.md` y `dod.test.ts` marcan AC-016
+  como `[x]` y documentan el modo omitido y el modo real; la deuda posterior
+  ya no incluye T-016.
+- **Verificación:** `pnpm run typecheck`, `lint` y Prettier en verde en
+  `api-delivery`; `git diff --check` sin problemas.
+- **Sigue pendiente:** humo HTTP con los servicios externos en marcha,
+  validadores/índices de Mongo en código, `Decimal128`, gateway y transversales.

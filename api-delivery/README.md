@@ -2,10 +2,10 @@
 
 Estado: Fase 4 implementada y **conectada a MongoDB Atlas de desarrollo** para
 inspección y migración controlada del dominio de delivery. El código, las pruebas
-unitarias y las de contrato están en verde. Los AC vinculados a MongoDB
-(AC-003/004/014/015) y la DML RBAC (AC-013) se dan por superados; siguen
-pendientes el arnés T-016 y el humo HTTP con JWKS/gRPC reales, detallados al
-final.
+unitarias, las de contrato y las de integración están en verde. Los AC
+vinculados a MongoDB (AC-003/004/014/015), la DML RBAC (AC-013) y el arnés
+condicionado (AC-016) se dan por superados; sigue pendiente el humo HTTP con los
+servicios externos en marcha, detallado al final.
 
 La DML `013_delivery_actions.sql` se aplicó en **Neon de desarrollo** y la caché
 RBAC se recargó por gRPC (`59` actions / `179` permisos, 15 descriptores
@@ -114,7 +114,9 @@ respondiendo `503`. La URL operativa es directa:
 **Parcial**: la BD de desarrollo sí está accesible y fue migrada (ver
 `bitacora.md`), y el RBAC se verificó contra `cache-service` por gRPC real
 (`59/179`). El humo HTTP completo **no ejecutado** porque falta el JWKS de
-`auth-service`. Con esos servicios levantados, ejecutar:
+`auth-service`. El arnés T-016 ya cubre `/healthz`, `/readyz` y `POST /execute`
+con JWKS y RBAC reales por gRPC en proceso contra `db_delivery_test`. Con esos
+servicios levantados, ejecutar:
 
 ```bash
 curl -i http://127.0.0.1:3003/healthz
@@ -128,8 +130,9 @@ curl -i -X POST http://127.0.0.1:3003/execute \
 Esperado: `/healthz` → `200 {"status":"ok"}`; `/readyz` → `200
 {"status":"ready"}`; `/execute` → `200 {"ok":true,"data":{"userId":...,
 "perfiles":...,"requestId":...}}`. Sin token → `401`; con el caché caído →
-`503`; con `MONGODB_TEST_URI` definida, `pnpm run test:integration` debe correr
-solo contra la BD de desarrollo (T-016 aún no implementada).
+`503`; `pnpm run test:integration` corre contra `db_delivery_test` (BD `*_test`
+distinta de la principal) cuando se define `MONGODB_TEST_URI`, y se omite con
+aviso explícito si falta.
 
 ## Estado de la DoD (checklist `agent.md` §8)
 
@@ -152,8 +155,13 @@ solo contra la BD de desarrollo (T-016 aún no implementada).
   en el backlog al final.
 - [x] AC-015: secuencia HTTP → canales gRPC → MongoDB verificada con dobles en
   `index.test.ts`; `client.close()` cubierto en `database.test.ts`.
-- [ ] AC-016 `[BD-PENDIENTE]`: `pnpm run test:integration` y el arnés
-  condicionado por `MONGODB_TEST_URI` (T-016) no implementados.
+- [x] AC-016: `pnpm run test:integration` con arnés condicionado por
+  `MONGODB_TEST_URI`. Sin la variable se omite con aviso (6/6 de la guarda,
+  5 pruebas omitidas); con una BD `*_test` distinta de la principal se ejecutaron
+  11/11 contra `db_delivery_test`: `schema_meta` v2, BOs con `updated_at` y baja
+  lógica, `/healthz`, `/readyz`, `POST /execute` con JWT y RBAC gRPC reales,
+  `401` sin token y `403` para action desconocida. Limpieza acotada a las
+  fixtures; nunca se usó `MONGO_URI`, producción ni el DW.
 - [x] Lint, formato y `tsc --noEmit` sin advertencias.
 - [x] *Constitution Check* del plan (§6) confirmado: sin DDL en Neon (solo la
   DML RBAC autorizada en desarrollo), sin estado RBAC en `api-delivery`, sin
@@ -168,8 +176,8 @@ solo contra la BD de desarrollo (T-016 aún no implementada).
 - [x] Migraciones: `013_delivery_actions.sql` aplicada en Neon de desarrollo
   (solo DML, idempotente); sin migraciones en producción ni en el DW.
 - [ ] Imagen Docker: diferida por decisión del responsable (plan §6).
-- [x] `/healthz` y `/readyz` implementados y probados con dobles; con BD real
-  queda `[BD-PENDIENTE]`.
+- [x] `/healthz` y `/readyz` implementados, probados con dobles y verificados
+  contra BD real en la integración T-016.
 - [x] `.env.example` y la documentación de `actions` están actualizados.
 
 ## Deuda técnica y pendiente para el cierre total
@@ -178,7 +186,8 @@ La BD está conectada y limpia, y el dominio ya está implementado:
 `DeliveryRepository` cubre las cuatro colecciones de negocio y hay BOs, DTOs y
 actions para pedidos, comercios, repartidores y direcciones (85 unitarias y 12
 de contrato en verde; consulta real de solo lectura verificada contra Atlas).
-Para el cierre total faltan:
+T-016 añade 6 pruebas de la guarda y 5 de integración real en `db_delivery_test`
+(11/11). Para el cierre total faltan:
 
 1. **Infraestructura del esquema:** los validadores `$jsonSchema` y los índices
    hoy viven solo en Atlas; hay que llevarlos a código versionado o crear un
@@ -188,18 +197,16 @@ Para el cierre total faltan:
 2. **Tipos de dinero y nombres:** migrar montos de `double` a `Decimal128` y
    decidir la convención camelCase (`createdAt`/`updatedAt`) frente al
    `created_at`/`updated_at` real de las colecciones de negocio.
-3. **T-016:** arnés `test/integration/` condicionado por `MONGODB_TEST_URI`;
-   sin ella debe omitirse con aviso. Hoy el directorio no existe.
-4. **Humo real:** levantar `auth-service` (JWKS y gRPC); `cache-service` ya se
-   levantó y verificó por gRPC con `59/179`. Falta verificar `/healthz`,
-   `/readyz` y `POST /execute` en `127.0.0.1:3003`.
-5. **Gateway:** hoy `/api/delivery/` devuelve `503`; faltan `delivery.proto`,
+3. **Humo real:** levantar `auth-service` (JWKS y gRPC) y verificar el arranque
+   del servicio contra `MONGO_URI`; el RFC T-016 ya validó HTTP/gRPC/Mongo con
+   `db_delivery_test`. `cache-service` se verificó por gRPC con `59/179`.
+4. **Gateway:** hoy `/api/delivery/` devuelve `503`; faltan `delivery.proto`,
    RPC `Execute`, traductor HTTP→gRPC y la ruta.
-6. **Transversales:** auditoría, `Idempotency-Key` para creación de pedidos,
+5. **Transversales:** auditoría, `Idempotency-Key` para creación de pedidos,
    eventos/outbox, leases de repartidor con expiración/TTL, métricas/trazas,
    Docker y CI. `AuthClient.getUserContext` sigue sin cablear, pero ya no es
    necesario para el `email` (viene en el JWT): solo se usaría si se necesita
    un dato vigente de `auth-service`.
-7. **Specs locales:** `specs/` está ignorada por git y en parte describe
+6. **Specs locales:** `specs/` está ignorada por git y en parte describe
    `schemaVersion = 1` y “sin BD”: reflejar el contrato v2 en
    `db/schema.mongodb.dbml`, README y bitácora, que sí se versionan.
