@@ -1,0 +1,58 @@
+{
+  "entidad_federal": {
+    "description": "Catálogo de entidades federativas (snapshot inmutable)",
+    "params": ["limit"],
+    "sql": "SELECT id, nombre FROM public.entidad_federal ORDER BY id LIMIT $1",
+    "id_type": "int",
+    "watermark_column": null
+  },
+  "ciudad": {
+    "description": "Catálogo de ciudades con su entidad federativa (snapshot inmutable)",
+    "params": ["limit"],
+    "sql": "SELECT c.id AS id, c.entidad_federal_id AS entidad_federal_id, c.nombre AS nombre, e.nombre AS entidad_federal_nombre FROM public.ciudad c JOIN public.entidad_federal e ON e.id = c.entidad_federal_id ORDER BY c.id LIMIT $1",
+    "id_type": "int",
+    "watermark_column": null
+  },
+  "persona": {
+    "description": "Identidad de solo lectura; email se normaliza en el ETL",
+    "params": ["watermark", "last_id", "limit"],
+    "sql": "SELECT id, email, nombres, apellidos, ciudad_id, updated_at FROM public.persona WHERE ($1::timestamptz IS NULL OR (updated_at, id) > ($1::timestamptz, $2::uuid)) ORDER BY updated_at, id LIMIT $3",
+    "id_type": "uuid",
+    "watermark_column": "updated_at"
+  },
+  "zona": {
+    "description": "Zonas con baja lógica; marca de la migración 001_zona_campos.sql",
+    "params": ["watermark", "last_id", "limit"],
+    "sql": "SELECT id, ciudad_id, nombre, activo, updated_at FROM public.zona WHERE ($1::timestamptz IS NULL OR (updated_at, id) > ($1::timestamptz, $2::int)) ORDER BY updated_at, id LIMIT $3",
+    "id_type": "int",
+    "watermark_column": "updated_at"
+  },
+  "conductor": {
+    "description": "Conductores; el email se obtiene al transformar desde persona",
+    "params": ["watermark", "last_id", "limit"],
+    "sql": "SELECT id, persona_id, licencia, disponible, activo, calificacion_promedio, updated_at FROM public.conductor WHERE ($1::timestamptz IS NULL OR (updated_at, id) > ($1::timestamptz, $2::uuid)) ORDER BY updated_at, id LIMIT $3",
+    "id_type": "uuid",
+    "watermark_column": "updated_at"
+  },
+  "vehiculo": {
+    "description": "Vehículos con baja lógica y tipo convertido a texto",
+    "params": ["watermark", "last_id", "limit"],
+    "sql": "SELECT id, conductor_id, marca, modelo, anio, placa, color, tipo_vehiculo::text AS tipo_vehiculo, activo, updated_at FROM public.vehiculo WHERE ($1::timestamptz IS NULL OR (updated_at, id) > ($1::timestamptz, $2::uuid)) ORDER BY updated_at, id LIMIT $3",
+    "id_type": "uuid",
+    "watermark_column": "updated_at"
+  },
+  "viaje": {
+    "description": "Hechos de viaje con enum convertido a texto",
+    "params": ["watermark", "last_id", "limit"],
+    "sql": "SELECT id, pasajero_usuario_id, conductor_id, origen_zona_id, destino_zona_id, categoria_viaje::text AS categoria_viaje, moneda::text AS moneda, distancia_km, tarifa_base, multiplicador_demanda, monto_total, estado::text AS estado, cancelado_por::text AS cancelado_por, calificacion_viaje, fecha_solicitud, fecha_asignacion, fecha_inicio, fecha_fin, fecha_cancelacion, updated_at FROM public.viaje WHERE ($1::timestamptz IS NULL OR (updated_at, id) > ($1::timestamptz, $2::uuid)) ORDER BY updated_at, id LIMIT $3",
+    "id_type": "uuid",
+    "watermark_column": "updated_at"
+  },
+  "pago_viaje": {
+    "description": "Hechos de pago; montos NUMERIC leídos como Decimal",
+    "params": ["watermark", "last_id", "limit"],
+    "sql": "SELECT id, viaje_id, metodo_pago::text AS metodo_pago, moneda::text AS moneda, tasa_cambio, referencia, monto_pagado, estado_pago::text AS estado_pago, fecha_pago, created_at, updated_at FROM public.pago_viaje WHERE ($1::timestamptz IS NULL OR (updated_at, id) > ($1::timestamptz, $2::uuid)) ORDER BY updated_at, id LIMIT $3",
+    "id_type": "uuid",
+    "watermark_column": "updated_at"
+  }
+}

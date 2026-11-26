@@ -7,3 +7,11 @@ class ErrorEtl(Exception):
 
 class ConfigError(ErrorEtl):
     """Configuración ausente o inválida; el mensaje no incluye valores."""
+
+
+class QueriesError(ErrorEtl):
+    """Catálogo de SQL inválido o con sentencias que no son SELECT."""
+
+
+class ExtraccionError(ErrorEtl):
+    """Falló la extracción de una entidad (parámetros o conexión)."""

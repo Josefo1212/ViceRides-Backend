@@ -1269,3 +1269,21 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** `pytest` **7/7**, `ruff check` y `mypy --strict src` en
   verde. Sin conexiones a BD ni al DW.
 - Siguiente tarea: T-003 (catálogo de queries y extractor Neon).
+
+## 2026-11-25 — T-003: catálogo de queries y extractor Neon
+
+- **Prueba primero:** `test/unit/queries.test.py` y
+  `test/unit/neon_extractor.test.py` (FR-003/FR-006/AC-004/AC-009) escritos
+  antes de los módulos; `pytest` falló con `ModuleNotFoundError:
+  etl_worker.queries` / `etl_worker.extract` (rojo).
+- **Cambio:** `queries.yaml` con ocho consultas `SELECT` parametrizadas; se
+  escribe como JSON (subconjunto válido de YAML 1.2) para conservar el catálogo
+  del Art. 2.5 sin añadir una dependencia fuera de NFR-003. `queries.py` valida
+  definiciones, el mayor `$n` frente a `params` y ausencia de DML/DDL con
+  límites de palabra (no confunde `updated_at` con `UPDATE`). `extract/neon.py`
+  usa tupla `(updated_at, id)`, tipa el id (`uuid`/`int`) y orden fijo; los
+  catálogos sin marca se leen completos. Sin ORM y sin prepared statements.
+- **Verificación:** `pytest` **16/16**, 1 integración **omitida** sin
+  `OLTP_TEST_DSN` (`s`), `ruff check` y `mypy --strict src` en verde. Sin
+  conexiones a Neon, Atlas ni DW.
+- Siguiente tarea: T-004 (conector Atlas con doble en memoria).
