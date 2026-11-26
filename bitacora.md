@@ -1496,3 +1496,14 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   dobles de prueba); `index.ts` cablea `createDatabase(createConnection(config))`.
 - **Verificación:** 75/75 unitarias, 12/12 de contrato, `typecheck`, `lint` y
   `format` en verde. Sin conexión real a Atlas durante las pruebas.
+
+## 2026-11-26 — Esquema no relacional en `db/`
+
+- **Cambio:** nuevo `db/schema.mongodb.dbml` junto a `db/schema.dbml`. Documenta
+  la colección técnica `schema_meta` de `api-delivery` (campos, enum documental,
+  índice `schema_meta_id` y la convención para colecciones futuras `021+`).
+- **Fuente:** `api-delivery/src/lib/schemaVersion.ts` y
+  `api-delivery/specs/020-base-delivery/data-model.md`. No es DDL: los índices
+  reales siguen declarados en código y no se crearon colecciones nuevas.
+- **Verificación:** 10 comprobaciones cruzadas contra el código, llaves
+  balanceadas y `git diff --check` limpio.

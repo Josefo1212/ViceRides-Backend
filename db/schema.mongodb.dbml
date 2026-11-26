@@ -1,0 +1,53 @@
+// ==========================================================
+// ViceRides — BD no relacional (MongoDB Atlas)
+// Base: MONGO_DB_NAME (default `db_delivery`; .env desarrollo = `ViceGo`)
+// Contrato de documentos en formato DBML (documentación, no DDL).
+// Los índices reales se declaran en api-delivery/src/lib/schemaVersion.ts.
+// ==========================================================
+
+// ----------------------------------------------------------
+// ENUM documental (MongoDB no tiene ENUM nativo; conjunto cerrado en código)
+// ----------------------------------------------------------
+Enum db_delivery.schema_meta_estado_enum {
+  ACTIVO
+}
+
+// ==========================================================
+// COLECCIÓN TÉCNICA — schema_meta
+// ==========================================================
+
+Table db_delivery.schema_meta {
+  _id string [pk, not null, note: "Fijo 'delivery'. BSON string; índice único `schema_meta_id` declarado en código"]
+  schemaVersion int [not null, default: 1, note: 'SCHEMA_VERSION = 1 en código (int32)']
+  estado db_delivery.schema_meta_estado_enum [not null, default: 'ACTIVO', note: 'Conjunto cerrado técnico; BSON string']
+  createdAt timestamp [not null, note: 'ISO-8601 UTC guardado como string; se fija al crear, nunca se reescribe']
+  updatedAt timestamp [not null, note: 'ISO-8601 UTC guardado como string; se actualiza en cada upsert (marca de agua)']
+
+  indexes {
+    _id [unique, name: 'schema_meta_id', note: 'createIndex({ _id: 1 }, { unique: true, name: "schema_meta_id" })']
+  }
+
+  Note: '''
+  Documento único:
+    { _id: 'delivery', schemaVersion: 1, estado: 'ACTIVO',
+      createdAt: <ISO>, updatedAt: <ISO> }
+  `ensureIndexes(db)` hace upsert idempotente antes de /readyz.
+  No incluye `email`: no representa a una persona (Art. 2.3, «cuando aplique»).
+  '''
+}
+
+// ==========================================================
+// CONVENCIÓN PARA COLECCIONES FUTURAS (021+), AÚN NO IMPLEMENTADAS
+// ==========================================================
+// Todo documento de negocio llevará:
+//   - `email` del usuario cuando la entidad le pertenezca;
+//   - `createdAt`, `updatedAt` (ISO-8601 UTC) y `estado` de conjunto cerrado;
+//   - `schemaVersion`;
+//   - montos como `Decimal128`, nunca `Number`;
+//   - baja lógica por `estado`, sin borrado físico.
+// `updatedAt` es la marca de agua incremental del ETL (Art. 8.1).
+// Estas reglas NO crean colecciones en 020.
+
+TableGroup Delivery_Metadata [color: #16A085] {
+  db_delivery.schema_meta
+}
