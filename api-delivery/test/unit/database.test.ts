@@ -4,12 +4,12 @@ import { createDatabase } from '../../src/database/Database.js';
 
 type DatabaseConfig = Pick<
   Config,
-  'MONGODB_URI' | 'MONGODB_DB' | 'MONGODB_TIMEOUT_MS' | 'MONGODB_MAX_POOL_SIZE'
+  'MONGO_URI' | 'MONGO_DB_NAME' | 'MONGODB_TIMEOUT_MS' | 'MONGODB_MAX_POOL_SIZE'
 >;
 
 const config = (): DatabaseConfig => ({
-  MONGODB_URI: 'mongodb://127.0.0.1:27017',
-  MONGODB_DB: 'db_delivery',
+  MONGO_URI: 'mongodb://127.0.0.1:27017',
+  MONGO_DB_NAME: 'db_delivery',
   MONGODB_TIMEOUT_MS: 5000,
   MONGODB_MAX_POOL_SIZE: 10,
 });

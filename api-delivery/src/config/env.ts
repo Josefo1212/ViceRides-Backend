@@ -31,13 +31,14 @@ const envSchema = z.object({
   JWT_AUDIENCE: z.string().min(1),
 
   // --- Persistencia propia (MongoDB Atlas); este servicio no usa Neon ---
-  MONGODB_URI: z
+  // Los nombres coinciden con los del .env entregado por el responsable de Atlas.
+  MONGO_URI: z
     .string()
     .min(1)
     .refine((value) => value.startsWith('mongodb'), {
       message: 'debe ser una cadena de conexión MongoDB (mongodb:// o mongodb+srv://)',
     }),
-  MONGODB_DB: z.string().min(1).default('db_delivery'),
+  MONGO_DB_NAME: z.string().min(1).default('db_delivery'),
   MONGODB_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
   MONGODB_MAX_POOL_SIZE: z.coerce.number().int().positive().default(10),
   // Solo pruebas de integración; si falta, se omiten con aviso (Q3).

@@ -59,8 +59,8 @@ describe('T-017: cierre documental y DoD sin BD en Atlas', () => {
     for (const variable of [
       'JWT_ISSUER',
       'JWT_AUDIENCE',
-      'MONGODB_URI',
-      'MONGODB_DB',
+      'MONGO_URI',
+      'MONGO_DB_NAME',
       'AUTH_GRPC_ADDRESS',
       'CACHE_GRPC_ADDRESS',
       'MONGODB_TEST_URI',

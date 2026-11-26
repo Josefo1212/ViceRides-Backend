@@ -1436,3 +1436,21 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Cierre parcial:** Fase 5 queda implementada hasta el `dry-run`; el DW, la
   carga real y AC-012/AC-013 siguen `[DW-PENDIENTE]`. Siguiente: T-013
   (verificación final, sin commit).
+
+## 2026-11-26 — api-delivery: variables de entorno alineadas con .env
+
+- **Prueba primero:** se ajustaron `test/unit/env.test.ts`,
+  `test/unit/database.test.ts`, `test/unit/app.test.ts` y `test/unit/dod.test.ts`
+  a los nombres del `.env` entregado para Atlas; `vitest` falló con 8 pruebas
+  (`ConfigError: MONGODB_URI ... undefined`) antes del cambio (rojo).
+- **Cambio:** `src/config/env.ts` y `src/database/Database.ts` leen ahora
+  `MONGO_URI` y `MONGO_DB_NAME`, los nombres que realmente trae `.env`.
+  Se completó `.env` con `JWT_ISSUER` y `JWT_AUDIENCE` copiados de
+  `auth-service/.env` sin imprimir valores (verificado que coinciden).
+  `.env.example` y `README.md` quedan actualizados; `MONGODB_TEST_URI` se
+  conserva como opcional de integración porque no está en `.env`.
+- **Verificación:** `vitest` **73/73** unitarias y **12/12** de contrato;
+  `typecheck`, `lint`, `format` y `build` en verde. `.env` sigue ignorado y no
+  trackeado. No se inició el servicio ni se conectó a Atlas.
+- Siguiente: levantar `auth-service`/`cache-service` (gRPC `:50051`/`:50052`)
+  y después `pnpm --dir api-delivery run dev` para el humo real.

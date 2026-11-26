@@ -13,7 +13,7 @@ import type { Readiness } from '../../src/routes/health.js';
 const config: Config = loadConfig({
   JWT_ISSUER: 'viceRides-auth',
   JWT_AUDIENCE: 'viceRides',
-  MONGODB_URI: 'mongodb://127.0.0.1:27017',
+  MONGO_URI: 'mongodb://127.0.0.1:27017',
 });
 
 const claims = {

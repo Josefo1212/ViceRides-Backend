@@ -4,7 +4,7 @@ import type { Config } from '../config/env.js';
 
 export type DatabaseConfig = Pick<
   Config,
-  'MONGODB_URI' | 'MONGODB_DB' | 'MONGODB_TIMEOUT_MS' | 'MONGODB_MAX_POOL_SIZE'
+  'MONGO_URI' | 'MONGO_DB_NAME' | 'MONGODB_TIMEOUT_MS' | 'MONGODB_MAX_POOL_SIZE'
 >;
 
 /** Adaptador propio: el resto del servicio no conoce el driver directamente. */
@@ -29,13 +29,13 @@ export const createDatabase = (
   config: DatabaseConfig,
   factory: MongoClientFactory = defaultFactory,
 ): Database => {
-  const client = factory(config.MONGODB_URI, {
+  const client = factory(config.MONGO_URI, {
     serverSelectionTimeoutMS: config.MONGODB_TIMEOUT_MS,
     maxPoolSize: config.MONGODB_MAX_POOL_SIZE,
   });
   let connected = false;
 
-  const getDb = (): Db => client.db(config.MONGODB_DB);
+  const getDb = (): Db => client.db(config.MONGO_DB_NAME);
 
   return {
     connect: async () => {

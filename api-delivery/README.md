@@ -15,7 +15,7 @@ fallan rápido sin escuchar (Q2).
 ```bash
 cd api-delivery
 pnpm install
-cp .env.example .env          # rellenar MONGODB_URI, JWT_ISSUER y JWT_AUDIENCE
+cp .env.example .env          # rellenar MONGO_URI, JWT_ISSUER y JWT_AUDIENCE
 pnpm run typecheck
 pnpm test
 pnpm run test:contract
@@ -45,8 +45,8 @@ PostgreSQL**: no existe `DATABASE_URL`.
 | `AUTH_GRPC_ADDRESS` / `AUTH_GRPC_TIMEOUT_MS` | no | `127.0.0.1:50051` / `2000` | JWKS por gRPC |
 | `CACHE_GRPC_ADDRESS` / `CACHE_GRPC_TIMEOUT_MS` | no | `127.0.0.1:50052` / `2000` | resolución RBAC por gRPC |
 | `JWT_ISSUER` / `JWT_AUDIENCE` | **sí** | — | verificación local del access token |
-| `MONGODB_URI` | **sí** | — | cadena `mongodb://` o `mongodb+srv://` de desarrollo |
-| `MONGODB_DB` | no | `db_delivery` | base propia del servicio |
+| `MONGO_URI` | **sí** | — | cadena `mongodb://` o `mongodb+srv://` de desarrollo |
+| `MONGO_DB_NAME` | no | `db_delivery` | base propia del servicio |
 | `MONGODB_TIMEOUT_MS` / `MONGODB_MAX_POOL_SIZE` | no | `5000` / `10` | pool pequeño |
 | `MONGODB_TEST_URI` | no | — | solo integración (Q3): sin ella se omite con aviso; nunca producción ni DW |
 
