@@ -1,0 +1,102 @@
+import type { ObjectId } from 'mongodb';
+
+/** Contrato v2: nombres snake_case igual que en la BD real y en db/schema.mongodb.dbml. */
+
+export type EstadoPedido = 'SOLICITADO' | 'EN_CURSO' | 'COMPLETADO' | 'CANCELADO';
+export type CanceladoPor = 'PASAJERO' | 'CONDUCTOR' | 'COMERCIO' | 'SISTEMA';
+export type MetodoPago = 'PAGO_MOVIL' | 'ZELLE' | 'EFECTIVO' | 'TARJETA' | 'BINANCE_PAY';
+export type Moneda = 'USD' | 'VES' | 'USDT';
+export type EstadoPago = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
+export type EstadoRepartidor = 'DISPONIBLE' | 'OCUPADO' | 'INACTIVO';
+
+export interface ItemPedido {
+  sku: string;
+  nombre: string;
+  categoria: string;
+  cantidad: number;
+  precio_unitario_usd: number;
+  subtotal_usd: number;
+}
+
+export interface MontosPedido {
+  subtotal_items_usd: number;
+  tarifa_envio_usd: number;
+  descuento_usd: number;
+  monto_total_usd: number;
+}
+
+export interface PagoPedido {
+  metodo_pago: MetodoPago;
+  moneda: Moneda;
+  monto_pagado: number;
+  estado_pago: EstadoPago;
+  tasa_cambio?: number;
+  referencia?: string;
+}
+
+export interface DireccionEntrega {
+  etiqueta: string;
+  zona: string;
+  direccion: string;
+}
+
+export interface PedidoDoc {
+  _id?: ObjectId;
+  codigo_pedido: string;
+  usuario_email: string;
+  auth_usuario_id?: string | null;
+  comercio_id: ObjectId;
+  nombre_comercio?: string;
+  repartidor_email?: string | null;
+  conductor_id?: string | null;
+  entidad_federal?: string;
+  ciudad?: string;
+  zona_origen?: string;
+  zona_destino?: string;
+  distancia_km?: number;
+  estado_pedido: EstadoPedido;
+  cancelado_por?: CanceladoPor | null;
+  items_embebidos: ItemPedido[];
+  montos_embebidos: MontosPedido;
+  pago_embebido: PagoPedido;
+  created_at: Date;
+  updated_at: Date;
+  schemaVersion: number;
+}
+
+export interface ComercioDoc {
+  _id?: ObjectId;
+  nombre: string;
+  categoria: string;
+  entidad_federal: string;
+  ciudad: string;
+  zona: string;
+  direccion?: string | null;
+  activo: boolean;
+  menu_embebido?: unknown[];
+  created_at?: Date;
+  updated_at: Date;
+  schemaVersion: number;
+}
+
+export interface RepartidorDoc {
+  _id?: ObjectId;
+  email: string;
+  conductor_id?: string | null;
+  disponible: boolean;
+  estado_repartidor: EstadoRepartidor;
+  pedido_actual_id?: ObjectId | null;
+  ultima_ubicacion?: unknown | null;
+  created_at?: Date;
+  updated_at: Date;
+  schemaVersion: number;
+}
+
+export interface DireccionesDoc {
+  _id?: ObjectId;
+  email: string;
+  direcciones: DireccionEntrega[];
+  created_at?: Date;
+  updated_at: Date;
+  schemaVersion: number;
+}

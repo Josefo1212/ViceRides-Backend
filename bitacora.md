@@ -1565,3 +1565,30 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   pruebas de integración; quedan listados en `README.md`.
 - **Verificación:** 75/75 unitarias, 12/12 de contrato, `typecheck`, `lint`,
   Prettier y `git diff --check` en verde.
+
+## 2026-11-26 — Dominio de delivery en api-delivery
+
+- **Cambio:** nuevo `src/domain/documents.ts` (contrato v2 snake_case),
+  `src/database/DeliveryRepository.ts` para `pedidos`, `comercios`,
+  `repartidores` y `direcciones_entrega`, y cuatro BO bajo `src/bo/Delivery/`
+  (`Pedidos`, `Comercios`, `Repartidores`, `Direcciones`). Cada escritura fija
+  `schemaVersion=2` y `updated_at`; la identidad se toma del `email` del JWT
+  (`claims.email` → `UserContext`), sin colección `usuarios` ni copia maestra.
+- **Actions:** el registro pasa de 1 a 15 esquemas Zod estrictos en
+  `src/dtos/actions.ts` (crear/obtener/listar/cambiar estado/asignar pedido,
+  crear/listar/buscar comercio, estado y disponibilidad de repartidor,
+  listar/agregar direcciones). `README.md` documenta destinos y el requisito de
+  ampliar la DML T-015 con los 15 descriptores antes de exponerlos por HTTP.
+- **Corrección:** el `email` ya viaja en el access token, así que no hace falta
+  cablear `AuthClient.getUserContext` para identificar al cliente; ese método
+  queda reservado para datos vigentes de `auth-service`.
+- **Prueba primero:** `test/unit/delivery-domain.test.ts` y la ampliación de
+  `test/unit/actions.test.ts` fallaron antes de existir el repositorio y los BO;
+  después quedaron en verde. `dod.test.ts` se ajustó a las nuevas marcas de AC.
+- **Verificación:** 85/85 unitarias, 12/12 de contrato, `typecheck`, `lint`,
+  Prettier y `build` en verde. Consulta real **solo lectura** contra `ViceGo` con
+  `createDatabase` + `DeliveryRepository`: `ping ok`, 2 comercios activos,
+  repartidor `carlos.mendoza@vice.app` y 1 dirección. Sin escrituras de negocio.
+- **Sigue pendiente:** validadores/índices en código o runner de migraciones,
+  `Decimal128`, convención camelCase, DML T-015, arnés T-016, humo HTTP,
+  gateway, auditoría/idempotencia/eventos/leases y Docker/CI.

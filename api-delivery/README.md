@@ -59,9 +59,33 @@ La configuración inválida nombra la variable afectada sin imprimir su valor.
 
 ## Actions
 
-| Action | Destino | Esquema | Acceso | Estado |
-|---|---|---|---|---|
-| `GET_DELIVERY_CONTEXT` | `Delivery/Contexto/miContexto` | `z.strictObject({})` en `src/dtos/actions.ts` | 9 perfiles aprobados en Q1 | Implementada; autorización real pendiente de la DML T-015 |
+| Action | Destino | Estado |
+|---|---|---|
+| `GET_DELIVERY_CONTEXT` | `Delivery/Contexto/miContexto` | Implementada; autorización pendiente de T-015 |
+| `CREAR_PEDIDO` | `Delivery/Pedidos/crear` | Implementada; autorización pendiente de T-015 |
+| `OBTENER_PEDIDO` | `Delivery/Pedidos/obtener` | Implementada; solo el dueño del pedido |
+| `LISTAR_MIS_PEDIDOS` | `Delivery/Pedidos/listarMios` | Implementada |
+| `LISTAR_PEDIDOS_POR_COMERCIO` | `Delivery/Pedidos/listarPorComercio` | Implementada |
+| `LISTAR_PEDIDOS_POR_ESTADO` | `Delivery/Pedidos/listarPorEstado` | Implementada |
+| `CAMBIAR_ESTADO_PEDIDO` | `Delivery/Pedidos/cambiarEstado` | Implementada; exige `cancelado_por` al cancelar |
+| `ASIGNAR_REPARTIDOR` | `Delivery/Pedidos/asignarRepartidor` | Implementada; por defecto el `email` del JWT |
+| `CREAR_COMERCIO` | `Delivery/Comercios/crear` | Implementada; baja lógica por `activo` |
+| `LISTAR_COMERCIOS_ACTIVOS` | `Delivery/Comercios/listarActivos` | Implementada |
+| `BUSCAR_COMERCIO` | `Delivery/Comercios/buscarPorNombre` | Implementada |
+| `MI_ESTADO_REPARTIDOR` | `Delivery/Repartidores/miEstado` | Implementada; solo estado operativo |
+| `ACTUALIZAR_DISPONIBILIDAD_REPARTIDOR` | `Delivery/Repartidores/actualizarDisponibilidad` | Implementada |
+| `LISTAR_MIS_DIRECCIONES` | `Delivery/Direcciones/listarMias` | Implementada |
+| `AGREGAR_DIRECCION` | `Delivery/Direcciones/agregar` | Implementada |
+
+Todas tienen esquema Zod estricto en `src/dtos/actions.ts`. El `email` del
+cliente viene del access token (`claims.email`) y se propaga en `UserContext`;
+no se consulta ni se copia la colección `usuarios` de `auth-service`. El acceso
+a Mongo pasa por `DeliveryRepository` (`src/database/DeliveryRepository.ts`),
+que escribe `schemaVersion=2` y `updated_at` en cada documento.
+
+Para autorizar estas actions hace falta ampliar la DML T-015 con los 15
+descriptores `Delivery/<Clase>/<metodo>` y recargar el caché; sin eso,
+`cache-service` devuelve `UNKNOWN_ACTION` → `403`.
 
 Contrato HTTP propio: `POST /execute` con `{"action":"...","params":{...}}`
 devuelve `{"ok":true,"data":...}` o `application/problem+json` con `status`,
@@ -139,17 +163,17 @@ solo contra la BD de desarrollo (T-016 aún no implementada).
 
 ## Deuda técnica y pendiente para el cierre total
 
-La BD ya está conectada y limpia, pero hoy el servicio solo expone
-`GET_DELIVERY_CONTEXT`: `Database.ts` da `connect`/`ping`/`db`/`close`, sin
-`find`/`insert`/`update` de negocio. El único `updateOne` de `src/` es el upsert
-de `schema_meta`. Para ser un microservicio de delivery funcional faltan:
+La BD está conectada y limpia, y el dominio ya está implementado:
+`DeliveryRepository` cubre las cuatro colecciones de negocio y hay BOs, DTOs y
+actions para pedidos, comercios, repartidores y direcciones (85 unitarias y 12
+de contrato en verde; consulta real de solo lectura verificada contra Atlas).
+Para el cierre total faltan:
 
-1. **Dominio Mongo (prioridad 1):** repositorios y BOs para `pedidos`,
-   `comercios`, `repartidores` y `direcciones_entrega`, con `email` como clave
-   natural, `schemaVersion=2`, baja lógica y `updated_at` como marca de agua.
-   Los validadores `$jsonSchema` y los índices hoy viven solo en Atlas: hay que
-   llevarlos a código versionado o crear un runner (`db/migrations/` está vacío;
-   `ensureIndexes` solo hace el upsert de `schema_meta`).
+1. **Infraestructura del esquema:** los validadores `$jsonSchema` y los índices
+   hoy viven solo en Atlas; hay que llevarlos a código versionado o crear un
+   runner (`db/migrations/` está vacío; `ensureIndexes` solo hace el upsert de
+   `schema_meta`). Conviene renombrarlo a `ensureSchemaMeta` para no sugerir que
+   crea índices de negocio.
 2. **Tipos de dinero y nombres:** migrar montos de `double` a `Decimal128` y
    decidir la convención camelCase (`createdAt`/`updatedAt`) frente al
    `created_at`/`updated_at` real de las colecciones de negocio.
@@ -161,10 +185,11 @@ de `schema_meta`. Para ser un microservicio de delivery funcional faltan:
    verificar `/healthz`, `/readyz` y `POST /execute` en `127.0.0.1:3003`.
 6. **Gateway:** hoy `/api/delivery/` devuelve `503`; faltan `delivery.proto`,
    RPC `Execute`, traductor HTTP→gRPC y la ruta.
-7. **Transversales:** `getUserContext` de `AuthClient` está implementado pero
-   sin cablear en ningún BO (el JWT solo entrega `userId`/`perfiles`), además de
-   auditoría, `Idempotency-Key` para creación de pedidos, eventos/outbox, leases
-   de repartidor, métricas/trazas, Docker y CI.
+7. **Transversales:** auditoría, `Idempotency-Key` para creación de pedidos,
+   eventos/outbox, leases de repartidor con expiración/TTL, métricas/trazas,
+   Docker y CI. `AuthClient.getUserContext` sigue sin cablear, pero ya no es
+   necesario para el `email` (viene en el JWT): solo se usaría si se necesita
+   un dato vigente de `auth-service`.
 8. **Specs locales:** `specs/` está ignorada por git y en parte describe
    `schemaVersion = 1` y “sin BD”: reflejar el contrato v2 en
    `db/schema.mongodb.dbml`, README y bitácora, que sí se versionan.
