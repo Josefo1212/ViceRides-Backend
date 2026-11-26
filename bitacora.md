@@ -1474,3 +1474,14 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** 117/117 unitarias, `typecheck` y `lint` en verde; Prettier
   limpio en los archivos tocados. El `prettier --check .` global sigue marcando
   `src/services/executeAction.ts`, desformateado ya en `HEAD` y ajeno a esta tarea.
+
+## 2026-11-26 — Patrón payroll: conexión BD en api-viajes
+
+- **Prueba primero:** `test/unit/database.test.ts` falló con
+  `Cannot find module '../../src/config/database.js'` (rojo).
+- **Cambio:** nuevo `src/config/database.ts` con `createPool`; `Database.ts`
+  recibe el pool y delega `query`/`ping`/`transaction`; `index.ts` cablea
+  `new Database(createPool(config))`.
+- **Verificación:** 261/261 unitarias, `typecheck` y `lint` en verde; Prettier
+  limpio en los archivos tocados. `src/grpc/server.ts` y
+  `src/services/executeAction.ts` ya estaban desformateados en `HEAD`.

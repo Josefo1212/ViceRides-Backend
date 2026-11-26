@@ -1,4 +1,5 @@
 import { buildApp } from './app.js';
+import { createPool } from './config/database.js';
 import { ConfigError, loadConfig, type Config } from './config/env.js';
 import { Database } from './database/Database.js';
 import { createLogger } from './lib/logger.js';
@@ -25,7 +26,7 @@ const bootstrap = async (): Promise<void> => {
   }
 
   const logger = createLogger({ level: config.LOG_LEVEL, serviceName: config.SERVICE_NAME });
-  const db = new Database(config);
+  const db = new Database(createPool(config));
   const app = buildApp({ config, db, logger });
 
   // Motor de reflexión antes de escuchar (Art. 4.5). El RBAC y las revocaciones
