@@ -27,3 +27,7 @@ class TransformError(ErrorEtl):
 
 class EstadoNoHomologadoError(TransformError):
     """El estado operativo no está en el mapa 1:1 de la spec 040."""
+
+
+class LoadError(ErrorEtl):
+    """El destino no pudo persistir el lote de forma atómica."""

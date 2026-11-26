@@ -76,7 +76,7 @@ wheels = [
 [[package]]
 name = "etl-worker"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "orjson" },
     { name = "psycopg", extra = ["binary"] },

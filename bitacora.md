@@ -1359,3 +1359,23 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** `pytest` **58/58**, 2 integraciones omitidas, `ruff check`
   y `mypy --strict src` en verde. Sin conexiones a BD ni al DW.
 - Siguiente tarea: T-009 (sink `dry-run` y orquestación CLI).
+
+## 2026-11-25 — T-009: sink `dry-run` y orchestración CLI
+
+- **Prueba primero:** `test/unit/dry_run.test.py` y `test/unit/run.test.py`
+  (FR-005/AC-003/AC-004/AC-005/AC-007/AC-017) escritos antes de los módulos;
+  `pytest` falló con `ModuleNotFoundError: etl_worker.load` / `etl_worker.run`
+  (rojo).
+- **Cambio:** `load/dry_run.py` escribe JSONL por entidad con `Decimal` como
+  cadena, fechas ISO y UUID como texto, usando temporal + `replace`.
+  `run.py` extrae todas las entidades, transforma **todo** antes de escribir y
+  solo luego avanza los checkpoints, de modo que un fallo no duplica filas.
+  `cli.py`/`__main__.py` exponen `python -m etl_worker --dry-run [--entity …]`
+  con fuentes vacías (sin I/O). Se añadió `hatchling` como backend de build
+  para que el paquete sea importable en el entorno de `uv` (no es una
+  dependencia de ejecución ni se conecta a BD).
+- **Verificación:** `pytest` **67/67**, 2 integraciones omitidas, `ruff check`
+  y `mypy --strict src` en verde. Humo local: `NODE_ENV=test uv run python -m
+  etl_worker --dry-run --entity persona` terminó con código 0 y creó
+  `output/persona.jsonl` vacío; sin DW, sin DSNs y sin conexiones.
+- Siguiente tarea: T-010 (logs JSON, señales y apagado ordenado).
