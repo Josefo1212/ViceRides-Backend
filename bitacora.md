@@ -1417,3 +1417,22 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   módulo de producción abre el DDL. **DDL no aplicado**; requiere aprobación
   explícita y un DW disponible.
 - Siguiente tarea: T-012 (documentación y DoD parcial).
+
+## 2026-11-25 — T-012: documentación y DoD parcial de 040
+
+- **Prueba primero:** `test/unit/dod.test.py` (FR-016/FR-017/AC-001/AC-016/
+  AC-017) escrito antes de los archivos; `pytest` falló con `ENOENT` para
+  `etl-worker/README.md` (rojo).
+- **Cambio:** `README.md` documenta el modo `dry-run`, las nueve entidades de
+  Neon, el conector Atlas de solo lectura, los comandos de verificación y la
+  omisión de integraciones sin `OLTP_TEST_DSN`/`ATLAS_TEST_URI`. Marca
+  `[DW-PENDIENTE]` la carga real, AC-012, AC-013 y el DDL no aplicado.
+  `.gitignore` excluye entorno, cachés, `output/` y `.etl/`; `.env.example`
+  aclara que no se guarden credenciales y que `DW_DSN` aborta sin conectar.
+- **Verificación:** `pytest` **83/83**, 2 integraciones omitidas, `ruff check` y
+  `mypy --strict src` en verde. El test de producción confirma que solo
+  `config.py` menciona `DW_DSN` (para fallar temprano) y que ningún módulo
+  llama a `psycopg.connect` ni abre `001_dw_star.sql`.
+- **Cierre parcial:** Fase 5 queda implementada hasta el `dry-run`; el DW, la
+  carga real y AC-012/AC-013 siguen `[DW-PENDIENTE]`. Siguiente: T-013
+  (verificación final, sin commit).

@@ -1,10 +1,10 @@
-.env
+# Entorno y artefactos locales del worker (nunca se versionan)
 .venv/
 __pycache__/
 *.py[cod]
+output/
+.etl/
+.env
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-dist/
-output/
-.etl/
