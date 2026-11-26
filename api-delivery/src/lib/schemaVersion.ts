@@ -1,7 +1,7 @@
 import type { Db } from 'mongodb';
 
 /** Versión del contrato de documentos de `db_delivery` (FR-004). */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Identificador fijo del documento único de metadata técnica. */
 export const SCHEMA_META_ID = 'delivery';
@@ -17,14 +17,15 @@ export interface SchemaMetaDocument {
 }
 
 /**
- * Declara los índices en código y deja el documento de versión listo antes de
- * que `/readyz` indique que el servicio está listo (Art. 2.3). Idempotente: el
- * `upsert` usa siempre el mismo `_id`, por lo que un segundo arranque no duplica
- * nada. `schema_meta` no lleva `email` porque no representa a una persona.
+ * Deja el documento de versión listo antes de que `/readyz` indique que el
+ * servicio está listo (Art. 2.3). No crea índice sobre `_id`: MongoDB ya lo
+ * declara único por defecto y rechaza `unique: true` en un índice `_id`.
+ * Idempotente: el `upsert` usa siempre el mismo `_id`, por lo que un segundo
+ * arranque no duplica nada. `schema_meta` no lleva `email` porque no
+ * representa a una persona.
  */
 export const ensureIndexes = async (db: Db): Promise<void> => {
   const collection = db.collection<SchemaMetaDocument>(SCHEMA_META_COLLECTION);
-  await collection.createIndex({ _id: 1 }, { unique: true, name: 'schema_meta_id' });
 
   const now = new Date().toISOString();
   await collection.updateOne(

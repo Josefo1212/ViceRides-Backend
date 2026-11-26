@@ -1507,3 +1507,47 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   reales siguen declarados en código y no se crearon colecciones nuevas.
 - **Verificación:** 10 comprobaciones cruzadas contra el código, llaves
   balanceadas y `git diff --check` limpio.
+
+## 2026-11-26 — Mongo solo de delivery: limpieza de datos duplicados
+
+- **Criterio de propiedad:** PostgreSQL (`db/schema.dbml`) sigue siendo dueño de
+  identidad, RBAC, geografía, conductores/vehículos, viajes y pagos. MongoDB
+  (`ViceGo`) conserva únicamente pedidos, comercios, estado operativo del
+  repartidor, direcciones de entrega y metadata del contrato.
+- **Respaldo previo:** `/tmp/opencode/vicego-backup-2026-11-26.json` con los 8
+  documentos originales (2 por colección: `repartidores`, `usuarios`, `pedidos`,
+  `comercios`). Fuera del repo; no se versionó.
+- **Observación:** la URI de desarrollo tiene `readWrite` pero no `dbAdmin`:
+  `collMod` está prohibido, mientras que `createCollection` con validador,
+  `createIndex`, `dropIndex` y `renameCollection` sí funcionan. La migración se
+  hizo reconstruyendo cada colección con sufijo `_v2`, copiando los documentos
+  ya limpios y renombrando; no se usó `collMod`.
+- **Cambios en la BD real:**
+  - `pedidos`: eliminados `usuario_id` y `repartidor_id` (ObjectId huérfanos);
+    conservados `usuario_email` y `nombre_comercio`, y añadido
+    `repartidor_email` a partir del ObjectId anterior; `schemaVersion=2`.
+  - `repartidores`: eliminados cédula, nombres, apellidos, teléfono, licencia,
+    placa, tipo de vehículo, calificación y `activo`; quedan `email`,
+    `disponible`, `estado_repartidor`, `pedido_actual_id`, `ultima_ubicacion`,
+    `created_at`, `updated_at`, `schemaVersion`. Caído el índice `cedula_1`.
+  - `comercios`: sin datos que quitar; `schemaVersion=2` y baja lógica por
+    `activo`.
+  - `usuarios`: **colección eliminada**. Sus `direcciones_embebidas` se
+    preservaron en la nueva colección `direcciones_entrega`, keyed por `email`.
+  - `schema_meta`: documento `_id='delivery'` con `schemaVersion=2`. No se crea
+    índice `unique` sobre `_id` (MongoDB lo rechaza; el índice por defecto
+    `_id_` ya garantiza unicidad).
+  - Índices añadidos: `estado_pedido`, `comercio_id`, `repartidor_email`,
+    compuestos `(estado_pedido, updated_at)` y `(usuario_email, created_at)`,
+    `estado_repartidor`, `disponible`, `categoria`, `zona`, `activo`, y
+    `email` único en `direcciones_entrega`.
+- **Cambios en código y documentos:** `SCHEMA_VERSION` pasa a 2 y
+  `ensureIndexes()` deja de crear el índice inválido sobre `_id` (prueba
+  unitaria ajustada); `db/schema.mongodb.dbml` pasa a documentar las cinco
+  colecciones reales, validadores, enums e índices; `data-model.md` y
+  `README.md` reflejan el principio de propiedad y el estado real.
+- **Verificación:** `ping` `ok=1`; 5 colecciones con 2/2/2/2/1 documentos y
+  validador activo; consulta de campos por colección sin rastro de PII
+  duplicada. Sin conexión a producción, sin escrituras en Neon y sin carga al
+  DW. Queda pendiente el humo HTTP completo (falta JWKS/gRPC) y la migración
+  de montos a `Decimal128`.

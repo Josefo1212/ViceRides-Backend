@@ -1,16 +1,21 @@
 # api-delivery — base del microservicio de Delivery (spec 020)
 
-Estado: Fase 4 implementada **sin MongoDB Atlas de desarrollo**. El código, las
-pruebas unitarias y las de contrato están en verde. Los criterios que necesitan
-BD real o la DML de `auth-service` permanecen `[BD-PENDIENTE]` y **no se dan por
-superados**. No se ha aplicado ninguna migración ni se ha conectado a Atlas.
+Estado: Fase 4 implementada y **conectada a MongoDB Atlas de desarrollo** para
+inspección y migración controlada del dominio de delivery. El código, las pruebas
+unitarias y las de contrato están en verde. Los criterios que requieren el
+arranque completo (JWKS/gRPC) o la DML de `auth-service` permanecen
+`[BD-PENDIENTE]` y **no se dan por superados**.
+
+No se ha aplicado ninguna migración en Neon ni en el DW; el cambio de esquema
+en MongoDB de desarrollo queda registrado en `bitacora.md`. No se conectó a
+producción.
 
 ## Arranque
 
 Requisitos: Node >= 22, pnpm 12.21.0, `auth-service` (JWKS/gRPC en `:50051`) y
-`cache-service` (gRPC en `:50052`). El arranque real necesita además un cluster
-MongoDB Atlas de **desarrollo**; hasta que exista, `loadConfig`/`startServer`
-fallan rápido sin escuchar (Q2).
+`cache-service` (gRPC en `:50052`). El arranque real necesita además el cluster
+MongoDB Atlas de **desarrollo** configurado en `MONGO_URI`; sin esos servicios,
+`loadConfig`/`startServer` fallan rápido sin escuchar (Q2).
 
 ```bash
 cd api-delivery
@@ -24,8 +29,8 @@ pnpm run dev                  # solo cuando la BD y los gRPC estén disponibles
 pnpm run proto:sync           # copias de solo lectura; no editar los .proto aquí
 ```
 
-Orden de arranque: configuración → MongoDB (`connect`/`ping`/índices de
-`schema_meta` con `schemaVersion = 1`) → JWKS por gRPC → `JwtVerifier` →
+Orden de arranque: configuración → MongoDB (`connect`/`ping`/`ensureIndexes`
+con `schemaVersion = 2`) → JWKS por gRPC → `JwtVerifier` →
 `security.refreshBo()` → `buildApp()` → `listen()` en `HOST:PORT`. `/healthz`
 responde mientras el proceso vive; `/readyz` responde `200` solo tras completar
 esa secuencia. Ante `SIGTERM`/`SIGINT` se cierra HTTP → canales gRPC → MongoDB
@@ -76,9 +81,9 @@ respondiendo `503`. La URL operativa es directa:
 
 ## Humo manual
 
-**No ejecutado**: no hay cluster MongoDB Atlas de desarrollo ni JWKS disponible
-en este entorno; arrancar el servicio provocaría un fallo rápido esperado. Con
-la BD y los gRPC levantados, ejecutar:
+**Parcial**: la BD de desarrollo sí está accesible y fue migrada (ver
+`bitacora.md`); el humo HTTP completo **no ejecutado** porque faltan JWKS y los
+gRPC de `auth-service`/`cache-service`. Con esos servicios levantados, ejecutar:
 
 ```bash
 curl -i http://127.0.0.1:3003/healthz
@@ -99,17 +104,19 @@ solo contra la BD de desarrollo (T-016 aún no implementada).
 
 - [x] AC-001, AC-002, AC-005…AC-012 y AC-017: con prueba y en verde (unitarias
   y de contrato; `proto:sync` verificado en T-004).
-- [ ] AC-003 `[BD-PENDIENTE]`: conexión, índices y `schema_meta` con MongoDB
-  real; verificado solo con dobles.
-- [ ] AC-004: JWKS caído y fail-fast verificados; la parte de MongoDB sigue
-  `[BD-PENDIENTE]`.
+- [ ] AC-003: conexión, validadores `$jsonSchema`, índices y `schema_meta`
+  (`schemaVersion = 2`) verificados contra MongoDB Atlas de desarrollo; el
+  arranque del servicio sigue sin probarse por falta de JWKS/gRPC.
+- [ ] AC-004: JWKS caído y fail-fast verificados; la desconexión de MongoDB en
+  el arranque real sigue `[BD-PENDIENTE]`.
 - [ ] AC-013 `[PENDIENTE T-015]`: la DML `013_delivery_actions.sql` está
   pausada por decisión del responsable; sin recarga, la `action` devuelve
   `UNKNOWN_ACTION` → `403`.
-- [ ] AC-014 `[BD-PENDIENTE]`: documento de dominio con `estado`, `createdAt`,
-  `updatedAt`, `schemaVersion` y `email`; `Decimal128` para montos.
+- [ ] AC-014 `[PARCIAL]`: documentos de dominio ya con `schemaVersion`,
+  `updated_at` y enums de estado; pendiente la convención camelCase
+  (`createdAt`/`updatedAt`) y migrar montos de `double` a `Decimal128`.
 - [ ] AC-015: cierre HTTP y gRPC verificado; el cierre del cliente de MongoDB
-  queda `[BD-PENDIENTE]`.
+  en el arranque real queda `[BD-PENDIENTE]`.
 - [ ] AC-016 `[BD-PENDIENTE]`: `pnpm run test:integration` y el arnés
   condicionado por `MONGODB_TEST_URI` (T-016) no implementados.
 - [x] Lint, formato y `tsc --noEmit` sin advertencias.

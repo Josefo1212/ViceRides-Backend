@@ -17,17 +17,17 @@ const fakeDb = () => {
 
 describe('schemaVersion e índices (T-005 / FR-004 / AC-003)', () => {
   it('fija la versión del esquema en código', () => {
-    expect(SCHEMA_VERSION).toBe(1);
+    expect(SCHEMA_VERSION).toBe(2);
     expect(SCHEMA_META_ID).toBe('delivery');
   });
 
-  it('declara el índice único en código antes del documento de versión', async () => {
+  it('no crea índice sobre _id (ya es único) y escribe el documento de versión', async () => {
     const { db, collection, createIndex, updateOne } = fakeDb();
 
     await ensureIndexes(db);
 
     expect(collection).toHaveBeenCalledWith('schema_meta');
-    expect(createIndex).toHaveBeenCalledWith({ _id: 1 }, { unique: true, name: 'schema_meta_id' });
+    expect(createIndex).not.toHaveBeenCalled();
     expect(updateOne).toHaveBeenCalledWith(
       { _id: SCHEMA_META_ID },
       expect.objectContaining({
@@ -45,9 +45,6 @@ describe('schemaVersion e índices (T-005 / FR-004 / AC-003)', () => {
       update.$setOnInsert.createdAt,
     );
     expect(new Date(update.$set.updatedAt).toISOString()).toBe(update.$set.updatedAt);
-    expect(createIndex.mock.invocationCallOrder[0]).toBeLessThan(
-      updateOne.mock.invocationCallOrder[0] as number,
-    );
   });
 
   it('es idempotente: un segundo arranque no cambia el filtro por _id', async () => {

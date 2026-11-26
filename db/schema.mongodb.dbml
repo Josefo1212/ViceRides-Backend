@@ -1,53 +1,221 @@
 // ==========================================================
 // ViceRides — BD no relacional (MongoDB Atlas)
 // Base: MONGO_DB_NAME (default `db_delivery`; .env desarrollo = `ViceGo`)
-// Contrato de documentos en formato DBML (documentación, no DDL).
-// Los índices reales se declaran en api-delivery/src/lib/schemaVersion.ts.
+// Versión del contrato: 2 (schema_meta.schemaVersion = 2)
+// Formato DBML documental, no DDL: los validadores `$jsonSchema` y los
+// índices viven en la BD y se crearon en la migración controlada de 2026-11-26.
+// Regla de propiedad: MongoDB solo guarda datos de DELIVERY. La identidad,
+// RBAC, geografía, conductores/vehículos, viajes y pagos siguen en Neon.
 // ==========================================================
 
 // ----------------------------------------------------------
-// ENUM documental (MongoDB no tiene ENUM nativo; conjunto cerrado en código)
+// ENUMS documentales (MongoDB no tiene ENUM nativo; se enforcean en $jsonSchema)
 // ----------------------------------------------------------
+Enum db_delivery.estado_pedido_enum {
+  SOLICITADO
+  EN_CURSO
+  COMPLETADO
+  CANCELADO
+}
+
+Enum db_delivery.cancelado_por_enum {
+  PASAJERO
+  CONDUCTOR
+  COMERCIO
+  SISTEMA
+}
+
+Enum db_delivery.metodo_pago_enum {
+  PAGO_MOVIL
+  ZELLE
+  EFECTIVO
+  TARJETA
+  BINANCE_PAY
+}
+
+Enum db_delivery.moneda_enum {
+  USD
+  VES
+  USDT
+}
+
+Enum db_delivery.estado_pago_enum {
+  PENDIENTE
+  APROBADO
+  RECHAZADO
+}
+
+Enum db_delivery.estado_repartidor_enum {
+  DISPONIBLE
+  OCUPADO
+  INACTIVO
+}
+
 Enum db_delivery.schema_meta_estado_enum {
   ACTIVO
 }
 
 // ==========================================================
-// COLECCIÓN TÉCNICA — schema_meta
+// PEDIDOS — dueño del dominio de delivery
 // ==========================================================
 
-Table db_delivery.schema_meta {
-  _id string [pk, not null, note: "Fijo 'delivery'. BSON string; índice único `schema_meta_id` declarado en código"]
-  schemaVersion int [not null, default: 1, note: 'SCHEMA_VERSION = 1 en código (int32)']
-  estado db_delivery.schema_meta_estado_enum [not null, default: 'ACTIVO', note: 'Conjunto cerrado técnico; BSON string']
-  createdAt timestamp [not null, note: 'ISO-8601 UTC guardado como string; se fija al crear, nunca se reescribe']
-  updatedAt timestamp [not null, note: 'ISO-8601 UTC guardado como string; se actualiza en cada upsert (marca de agua)']
+Table db_delivery.pedidos {
+  _id objectId [pk]
+  codigo_pedido varchar(40) [not null, unique, note: 'Índice codigo_pedido_1']
+  usuario_email varchar(120) [not null, note: 'Clave natural con auth.persona.email / claim del JWT']
+  auth_usuario_id varchar(36) [note: 'UUID de auth.usuario.id; opcional, se rellena cuando se obtenga de Neon']
+  comercio_id objectId [not null, note: 'Ref: > db_delivery.comercios._id']
+  nombre_comercio varchar(120) [note: 'Snapshot histórico del comercio al crear el pedido']
+  repartidor_email varchar(120) [note: 'Clave natural del repartidor; reemplaza al ObjectId huérfano']
+  conductor_id varchar(36) [note: 'UUID de viajes.conductor.id; opcional']
+  entidad_federal varchar(60) [note: 'Snapshot de catálogo, no copia maestra']
+  ciudad varchar(60) [note: 'Snapshot de catálogo, no copia maestra']
+  zona_origen varchar(80)
+  zona_destino varchar(80)
+  distancia_km double
+  estado_pedido db_delivery.estado_pedido_enum [not null]
+  cancelado_por db_delivery.cancelado_por_enum [note: 'Solo si estado_pedido = CANCELADO']
+  items_embebidos array [not null, note: 'Cada item: sku, nombre, categoria, cantidad, precio_unitario_usd, subtotal_usd (double)']
+  montos_embebidos object [not null, note: 'subtotal_items_usd, tarifa_envio_usd, descuento_usd, monto_total_usd. Hoy double; pendiente migrar a Decimal128']
+  pago_embebido object [not null, note: 'metodo_pago, moneda, tasa_cambio, monto_pagado, referencia, estado_pago, fecha_pago']
+  calificaciones_embebidas object [note: 'calificacion_pedido, calificacion_repartidor']
+  fechas_embebidas object [note: 'fecha_solicitud, fecha_asignacion, fecha_recogida, fecha_entrega']
+  created_at timestamp [not null]
+  updated_at timestamp [not null, note: 'Marca de agua incremental del ETL (Art. 8.1)']
+  schemaVersion int [not null, default: 2]
 
   indexes {
-    _id [unique, name: 'schema_meta_id', note: 'createIndex({ _id: 1 }, { unique: true, name: "schema_meta_id" })']
+    codigo_pedido [unique, name: 'codigo_pedido_1']
+    usuario_email [name: 'usuario_email_1']
+    updated_at [name: 'updated_at_1']
+    estado_pedido [name: 'estado_pedido_1']
+    comercio_id [name: 'comercio_id_1']
+    repartidor_email [name: 'repartidor_email_1']
+    (estado_pedido, updated_at) [name: 'estado_updated']
+    (usuario_email, created_at) [name: 'usuario_created']
   }
 
   Note: '''
-  Documento único:
-    { _id: 'delivery', schemaVersion: 1, estado: 'ACTIVO',
-      createdAt: <ISO>, updatedAt: <ISO> }
-  `ensureIndexes(db)` hace upsert idempotente antes de /readyz.
-  No incluye `email`: no representa a una persona (Art. 2.3, «cuando aplique»).
+  No existe usuario_id ni repartidor_id como ObjectId: apuntaban a copias
+  maestras que ya no están en Mongo. La identidad se referencia por email
+  (y opcionalmente por UUID de Neon). El snapshot dentro del pedido es
+  información congelada, no un dato sincronizado.
   '''
 }
 
 // ==========================================================
-// CONVENCIÓN PARA COLECCIONES FUTURAS (021+), AÚN NO IMPLEMENTADAS
+// COMERCIOS — entidad propia de delivery (no existe en Neon)
 // ==========================================================
-// Todo documento de negocio llevará:
-//   - `email` del usuario cuando la entidad le pertenezca;
-//   - `createdAt`, `updatedAt` (ISO-8601 UTC) y `estado` de conjunto cerrado;
-//   - `schemaVersion`;
-//   - montos como `Decimal128`, nunca `Number`;
-//   - baja lógica por `estado`, sin borrado físico.
-// `updatedAt` es la marca de agua incremental del ETL (Art. 8.1).
-// Estas reglas NO crean colecciones en 020.
 
-TableGroup Delivery_Metadata [color: #16A085] {
+Table db_delivery.comercios {
+  _id objectId [pk]
+  nombre varchar(120) [not null, unique, note: 'Índice nombre_1']
+  categoria varchar(60) [not null, note: 'Conjunto abierto hoy (Comida Rápida, Farmacia, …); candidato a enum cerrado']
+  entidad_federal varchar(60) [not null]
+  ciudad varchar(60) [not null]
+  zona varchar(80) [not null]
+  direccion varchar(200)
+  calificacion_promedio double
+  activo bool [not null, note: 'Baja lógica de delivery']
+  menu_embebido array [note: 'Cada item: sku, nombre, categoria, precio_usd (double), disponible']
+  created_at timestamp
+  updated_at timestamp [not null]
+  schemaVersion int [not null, default: 2]
+
+  indexes {
+    nombre [unique, name: 'nombre_1']
+    categoria [name: 'categoria_1']
+    zona [name: 'zona_1']
+    activo [name: 'activo_1']
+  }
+}
+
+// ==========================================================
+// REPARTIDORES — solo estado operativo de delivery
+// ==========================================================
+
+Table db_delivery.repartidores {
+  _id objectId [pk]
+  email varchar(120) [not null, unique, note: 'Clave natural con auth.persona.email / claim del JWT']
+  conductor_id varchar(36) [note: 'UUID de viajes.conductor.id; opcional']
+  disponible bool [not null]
+  estado_repartidor db_delivery.estado_repartidor_enum [not null, note: 'Derivado de disponible/activo en la migración']
+  pedido_actual_id objectId [note: 'Pedido asignado en curso; se rellena en operación']
+  ultima_ubicacion object [note: 'Si se usa geolocalización, añadir índice 2dsphere']
+  created_at timestamp
+  updated_at timestamp [not null]
+  schemaVersion int [not null, default: 2]
+
+  indexes {
+    email [unique, name: 'email_1']
+    estado_repartidor [name: 'estado_repartidor_1']
+    disponible [name: 'disponible_1']
+  }
+
+  Note: '''
+  No guarda cédula, nombres, apellidos, teléfono, licencia, placa,
+  tipo_vehiculo ni calificación maestra: esos datos son de auth y viajes
+  en PostgreSQL. Aquí solo vive el estado operativo del reparto.
+  '''
+}
+
+// ==========================================================
+// DIRECCIONES DE ENTREGA — datos propios de delivery
+// ==========================================================
+
+Table db_delivery.direcciones_entrega {
+  _id objectId [pk]
+  email varchar(120) [not null, unique, note: 'Clave natural del usuario de auth']
+  direcciones array [not null, note: 'Cada dirección: etiqueta, zona, direccion. Preservadas de la antigua colección usuarios']
+  created_at timestamp
+  updated_at timestamp [not null]
+  schemaVersion int [not null, default: 2]
+
+  indexes {
+    email [unique, name: 'email_1']
+  }
+
+  Note: '''
+  Reemplaza a la colección `usuarios`, que fue eliminada: la identidad es
+  propiedad de auth-service y no debe duplicarse en MongoDB.
+  '''
+}
+
+// ==========================================================
+// SCHEMA_META — metadata técnica del contrato
+// ==========================================================
+
+Table db_delivery.schema_meta {
+  _id varchar(64) [pk, not null, note: "Fijo 'delivery'. MongoDB ya garantiza unicidad en _id; no se crea índice adicional"]
+  schemaVersion int [not null, default: 2]
+  estado db_delivery.schema_meta_estado_enum [not null, default: 'ACTIVO']
+  createdAt varchar(30) [not null, note: 'ISO-8601 UTC; se fija al crear']
+  updatedAt varchar(30) [not null, note: 'ISO-8601 UTC; se actualiza en cada arranque']
+
+  Note: '''
+  Documento único. `ensureIndexes(db)` hace upsert idempotente antes de
+  /readyz y ya no intenta crear un índice unique sobre _id (MongoDB lo
+  rechaza). No lleva email porque no representa a una persona.
+  '''
+}
+
+// ==========================================================
+// GRUPOS VISUALES
+// ==========================================================
+
+TableGroup Delivery_Pedidos [color: #2ECC71] {
+  db_delivery.pedidos
+}
+
+TableGroup Delivery_Catalogo [color: #F39C12] {
+  db_delivery.comercios
+  db_delivery.direcciones_entrega
+}
+
+TableGroup Delivery_Reparto [color: #3498DB] {
+  db_delivery.repartidores
+}
+
+TableGroup Delivery_Metadata [color: #9B59B6] {
   db_delivery.schema_meta
 }
