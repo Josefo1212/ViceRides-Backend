@@ -1255,3 +1255,17 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** `uv sync` instaló el entorno; `pytest` **2/2**, `ruff check`
   y `mypy --strict src` en verde.
 - Siguiente tarea: T-002 (configuración fail-fast y `.env.example`).
+
+## 2026-11-25 — T-002: configuración fail-fast y `.env.example`
+
+- **Prueba primero:** `etl-worker/test/unit/config.test.py` (FR-002/AC-002/
+  AC-003/AC-017) escrito antes de los módulos; `pytest` falló con
+  `ModuleNotFoundError: etl_worker.config` (rojo).
+- **Cambio:** `config.py` valida con `pydantic` al arrancar; `ConfigError`
+  nombra las variables ausentes o inválidas **sin imprimir valores**. El
+  `dry-run` no exige DSNs; definir `DW_DSN` en `040` aborta con «carga real no
+  disponible sin DW» sin abrir conexión. `errors.py` tipa los errores y
+  `.env.example` documenta todas las variables sin credenciales.
+- **Verificación:** `pytest` **7/7**, `ruff check` y `mypy --strict src` en
+  verde. Sin conexiones a BD ni al DW.
+- Siguiente tarea: T-003 (catálogo de queries y extractor Neon).
