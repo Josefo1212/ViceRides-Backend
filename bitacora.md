@@ -1316,3 +1316,17 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** `pytest` **25/25**, 2 integraciones omitidas, `ruff check`
   y `mypy --strict src` en verde. Sin conexiones a BD ni al DW.
 - Siguiente tarea: T-006 (homologación de estados y email normalizado).
+
+## 2026-11-25 — T-006: homologación de estados y email normalizado
+
+- **Prueba primero:** `test/unit/transform_states.test.py` y
+  `test/unit/transform_persona.test.py` (FR-009/FR-011/AC-006/AC-008) escritos
+  antes de los módulos; `pytest` falló con `ImportError` de los nuevos errores y
+  módulos (rojo).
+- **Cambio:** `transform/states.py` aplica el mapa 1:1 de siete estados y lanza
+  `EstadoNoHomologadoError` ante tipos o valores no contemplados, sin inventar
+  valores. `transform/persona.py` normaliza `email` a minúsculas y valida su
+  forma sin imprimirlo en el error. Ningún servicio operativo se modifica.
+- **Verificación:** `pytest` **42/42**, 2 integraciones omitidas, `ruff check`
+  y `mypy --strict src` en verde. Sin conexiones a BD ni al DW.
+- Siguiente tarea: T-007 (transformación de dimensiones).

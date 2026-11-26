@@ -19,3 +19,11 @@ class ExtraccionError(ErrorEtl):
 
 class CheckpointError(ErrorEtl):
     """El checkpoint no se pudo leer o avanzar de forma atómica."""
+
+
+class TransformError(ErrorEtl):
+    """Fallo de transformación; el mensaje no incluye PII."""
+
+
+class EstadoNoHomologadoError(TransformError):
+    """El estado operativo no está en el mapa 1:1 de la spec 040."""
