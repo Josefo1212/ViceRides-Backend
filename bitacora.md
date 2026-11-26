@@ -1330,3 +1330,17 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** `pytest` **42/42**, 2 integraciones omitidas, `ruff check`
   y `mypy --strict src` en verde. Sin conexiones a BD ni al DW.
 - Siguiente tarea: T-007 (transformación de dimensiones).
+
+## 2026-11-25 — T-007: transformación de dimensiones
+
+- **Prueba primero:** `test/unit/transform_dimensions.test.py` (FR-008/FR-010/
+  AC-006/AC-007) escrito antes de los módulos; `pytest` falló con
+  `ModuleNotFoundError: etl_worker.transform.decimales` (rojo).
+- **Cambio:** `transform/geografia.py`, `flota.py`, `persona.py`, `states.py` y
+  `decimales.py` construyen `dim_persona`, `dim_geografia`, `dim_conductor`,
+  `dim_vehiculo` y `dim_estado` con llaves naturales, `email` normalizado,
+  baja lógica conservada y calificaciones/medidas como `Decimal`. Se rechaza
+  `float` y cualquier campo ausente con `TransformError`.
+- **Verificación:** `pytest` **51/51**, 2 integraciones omitidas, `ruff check`
+  y `mypy --strict src` en verde. Sin conexiones a BD ni al DW.
+- Siguiente tarea: T-008 (transformación de hechos).

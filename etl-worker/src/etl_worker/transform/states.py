@@ -1,6 +1,7 @@
 """Homologación de estados decidida en el ETL (Art. 8.2, Q5)."""
 
 from etl_worker.errors import EstadoNoHomologadoError
+from etl_worker.extract.base import Fila
 
 ESTADOS: dict[str, frozenset[str]] = {
     "VIAJE": frozenset({"SOLICITADO", "EN_CURSO", "COMPLETADO", "CANCELADO"}),
@@ -18,3 +19,12 @@ def homologar(tipo: str, estado: str) -> str:
     if canonico not in permitidos:
         raise EstadoNoHomologadoError(f"estado no homologado ({tipo}): {canonico}")
     return canonico
+
+
+def filas_dim_estado() -> list[Fila]:
+    """Filas de `dim_estado` derivadas del único mapa autorizado."""
+    return [
+        {"codigo": codigo, "tipo": tipo}
+        for tipo, codigos in ESTADOS.items()
+        for codigo in sorted(codigos)
+    ]
