@@ -42,5 +42,7 @@ docs/
 
 # Markdown (AGENTS, MEMORY, specs, skills): solo local para desarrollo
 *.md
+# Excepción: el README del servicio es documentación de entrega (T-017).
+!README.md
 
 specs/

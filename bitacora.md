@@ -1168,3 +1168,29 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** unitarias **68/68**, contrato **12/12**, `typecheck`, `lint` y
   `format` en verde. El cierre de MongoDB real queda `[BD-PENDIENTE]` (T-016).
 - Siguiente tarea: T-015 (DML RBAC de `GET_DELIVERY_CONTEXT`).
+
+## 2026-11-25 — T-015/T-016 pausados y T-017: documentación y cierre parcial
+
+- **Decisión del responsable (2026-11-25):** no hay cluster MongoDB Atlas de
+  desarrollo, por lo que **no se escribe ni aplica** la DML
+  `013_delivery_actions.sql`, no se recarga `cache-service` y no se ejecuta
+  ninguna migración o conexión a BD. Queda anulada la elección previa de
+  "aplicar en desarrollo y recargar". T-015 y T-016 quedan en espera de BD.
+- **Prueba primero:** `api-delivery/test/unit/dod.test.ts` (FR-015/AC-001/AC-017/
+  DoD) escrito antes del README; `pnpm test` falló con `ENOENT ... README.md`
+  (rojo).
+- **Cambio:** `api-delivery/README.md` documenta arranque, `.env.example`,
+  `GET_DELIVERY_CONTEXT`, contrato `POST /execute`, limitaciones del gateway
+  (`/api/delivery/execute` → 503), humo manual en `127.0.0.1:3003`, *Constitution
+  Check*, *Impacto en DW* y el checklist del §8 de `agent.md`. Los AC-003, AC-004
+  (parte Mongo), AC-013, AC-014, AC-015 (cierre Mongo) y AC-016 se dejan
+  explícitamente sin tachar como `[BD-PENDIENTE]`/pendientes de T-015; el humo
+  manual queda documentado pero **no ejecutado**. Se añade `!README.md` a
+  `api-delivery/.gitignore` (el resto de Markdown sigue siendo local) para que
+  la documentación de entrega quede versionada.
+- **Verificación:** unitarias **72/72** (incluye la nueva prueba documental),
+  contrato **12/12**, `typecheck`, `lint` y `format` en verde. Sin SQL, sin
+  migraciones, sin conexión a Atlas y sin cambios en `auth-service` ni
+  `cache-service`.
+- **Pendiente:** T-015 (DML RBAC y recarga) y T-016 (integración condicionada);
+  el cierre total de la spec 020 no se declara hasta que exista BD de desarrollo.
