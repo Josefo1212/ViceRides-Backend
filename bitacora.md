@@ -1463,3 +1463,14 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   `Database.ts` recibe el `Pool` ya creado (acepta la configuración directa solo
   para los arneses de integración existentes); `index.ts` hace el cableado.
 - **Verificación:** 44/44 unitarias, `typecheck`, `lint` y `format` en verde.
+
+## 2026-11-26 — Patrón payroll: conexión BD en auth-service
+
+- **Prueba primero:** `test/unit/database.test.ts` falló con
+  `Cannot find module '../../src/config/database.js'` (rojo).
+- **Cambio:** nuevo `src/config/database.ts` con `createPool`; `Database.ts`
+  recibe el pool y delega `query`/`ping`/`transaction`; `index.ts` cablea
+  `new Database(createPool(config))`.
+- **Verificación:** 117/117 unitarias, `typecheck` y `lint` en verde; Prettier
+  limpio en los archivos tocados. El `prettier --check .` global sigue marcando
+  `src/services/executeAction.ts`, desformateado ya en `HEAD` y ajeno a esta tarea.
