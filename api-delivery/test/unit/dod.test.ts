@@ -35,14 +35,14 @@ describe('T-017: cierre documental y DoD con BD en Atlas', () => {
     }
   });
 
-  it('marca los AC de MongoDB como superados y deja pendientes DML e integración', () => {
+  it('marca MongoDB y la DML como superados y deja pendiente solo la integración', () => {
     const doc = leer('README.md');
 
-    for (const ac of ['AC-003', 'AC-004', 'AC-014', 'AC-015']) {
+    for (const ac of ['AC-003', 'AC-004', 'AC-013', 'AC-014', 'AC-015']) {
       expect(doc).toMatch(new RegExp(`- \\[x\\] ${ac}\\b`));
       expect(doc).not.toMatch(new RegExp(`- \\[ \\] ${ac}\\b`));
     }
-    for (const ac of ['AC-013', 'AC-016']) {
+    for (const ac of ['AC-016']) {
       expect(doc).toMatch(new RegExp(`- \\[ \\] ${ac}\\b`));
       expect(doc).not.toMatch(new RegExp(`- \\[x\\] ${ac}\\b`, 'i'));
     }
@@ -50,7 +50,8 @@ describe('T-017: cierre documental y DoD con BD en Atlas', () => {
     expect(doc).toContain('T-015');
     expect(doc).toContain('T-016');
     expect(doc).toContain('013_delivery_actions.sql');
-    expect(doc).toContain('No se ha aplicado ninguna migración');
+    expect(doc).toContain('59/179');
+    expect(doc).toContain('ReloadPermissions');
   });
 
   it('versiona el README aunque el resto de Markdown sea solo local', () => {

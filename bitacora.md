@@ -1592,3 +1592,45 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Sigue pendiente:** validadores/índices en código o runner de migraciones,
   `Decimal128`, convención camelCase, DML T-015, arnés T-016, humo HTTP,
   gateway, auditoría/idempotencia/eventos/leases y Docker/CI.
+
+## 2026-11-26 — T-015: DML RBAC de delivery aplicada y caché recargada
+
+- **Decisión del responsable:** "continua con la 015" se interpretó como la
+  aprobación Art. 9.5 para ampliar la DML original de Q1 (una sola action,
+  `45/131` desde `44/122`) a los 15 descriptores ya implementados en
+  `api-delivery`. La matriz de perfiles se fijó por analogía con las migraciones
+  006–012 y quedó documentada en la cabecera del SQL y en el README.
+- **Cambio:** nuevo `auth-service/db/migrations/013_delivery_actions.sql` (solo
+  DML, idempotente): subsistema `Delivery`, 5 clases (`Contexto`, `Pedidos`,
+  `Comercios`, `Repartidores`, `Direcciones`), 15 métodos y 57 permisos nuevos.
+  Matriz: 3 actions a los 9 perfiles, 5 a `{ClienteDelivery, Superusuario}`,
+  3 a `{Repartidor, Superusuario, OperadorFlota, Soporte}`, 1 a
+  `{Comercio, Superusuario, Soporte}`, 2 a `{Repartidor, Superusuario}` y
+  `CREAR_COMERCIO` solo a `Superusuario`.
+- **Aplicación:** `pnpm run db:migrate` en `auth-service` contra **Neon de
+  desarrollo** (`neondb`, cadena directa sin `-pooler`): `Aplicando
+  013_delivery_actions.sql ... OK`; re-run posterior sin pendientes. Catálogo
+  verificado: `44/122` → `59/179`, 15 actions `Delivery`. Sin DDL, sin
+  producción y sin DW.
+- **Recarga:** `cache-service` arrancado temporalmente con
+  `CACHE_REFRESH_SECONDS=0` y `ReloadPermissions({})` con `x-cache-token`;
+  respuesta `{ok:true, actionCount:59, permissionCount:179}`. Verificación por
+  gRPC real: `reason=OK` y descriptores `Delivery/<Clase>/<metodo>` para
+  `GET_DELIVERY_CONTEXT` (perfil 68), `CREAR_PEDIDO` (68),
+  `MI_ESTADO_REPARTIDOR` (70) y `AGREGAR_DIRECCION` (14); `FORBIDDEN` para
+  perfiles sin permiso y `UNKNOWN_ACTION` para una action inexistente. Proceso
+  terminado; sin listeners residuales.
+- **Pruebas:** nuevo `auth-service/test/integration/rbac-delivery.test.ts`
+  verifica el SQL solo DML, las 5 clases, los 15 descriptores, la matriz de 57
+  permisos, los conteos y la idempotencia. `rbac-rating.test.ts` actualizado a
+  `59/179`. 12/12 de integración RBAC y 117/117 unitarias de `auth-service` en
+  verde.
+- **Documentación:** `api-delivery/README.md` marca AC-013 como `[x]` con la
+  desviación `59/179` frente a `45/131`, documenta la recarga y deja AC-016
+  como único AC pendiente; `dod.test.ts` refleja las nuevas marcas.
+- **Verificación:** 85/85 unitarias y 12/12 de contrato en `api-delivery`;
+  `typecheck`, `lint` y Prettier en verde en ambos servicios. Prettier sigue
+  avisando de `auth-service/src/services/executeAction.ts`, archivo no tocado
+  en esta tarea.
+- **Sigue pendiente:** T-016, humo HTTP con JWKS/gRPC de `auth-service`,
+  validadores/índices de Mongo en código, `Decimal128`, gateway y transversales.

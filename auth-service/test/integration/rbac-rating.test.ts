@@ -100,9 +100,9 @@ describe('migración 012_rating_actions (integración)', () => {
     expect(result.rows).toHaveLength(7);
   });
 
-  it('AC-013: el catálogo pasa de 41 a 44 actions y de 115 a 122 permisos', async () => {
-    expect(await count(db, 'SELECT count(*)::int AS n FROM metodo')).toBe(44);
-    expect(await count(db, 'SELECT count(*)::int AS n FROM permiso_metodo')).toBe(122);
+  it('AC-013: con 012 y 013 aplicadas el catálogo queda en 59 actions y 179 permisos', async () => {
+    expect(await count(db, 'SELECT count(*)::int AS n FROM metodo')).toBe(59);
+    expect(await count(db, 'SELECT count(*)::int AS n FROM permiso_metodo')).toBe(179);
   });
 
   it('AC-013: reejecutar la migración no cambia el catálogo (idempotente)', async () => {

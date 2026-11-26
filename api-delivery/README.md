@@ -3,12 +3,14 @@
 Estado: Fase 4 implementada y **conectada a MongoDB Atlas de desarrollo** para
 inspección y migración controlada del dominio de delivery. El código, las pruebas
 unitarias y las de contrato están en verde. Los AC vinculados a MongoDB
-(AC-003/004/014/015) se dan por superados; siguen pendientes la DML T-015, el
-arnés T-016 y el humo HTTP con JWKS/gRPC reales, detallados al final.
+(AC-003/004/014/015) y la DML RBAC (AC-013) se dan por superados; siguen
+pendientes el arnés T-016 y el humo HTTP con JWKS/gRPC reales, detallados al
+final.
 
-No se ha aplicado ninguna migración en Neon ni en el DW; el cambio de esquema
-en MongoDB de desarrollo queda registrado en `bitacora.md`. No se conectó a
-producción.
+La DML `013_delivery_actions.sql` se aplicó en **Neon de desarrollo** y la caché
+RBAC se recargó por gRPC (`59` actions / `179` permisos, 15 descriptores
+`Delivery`). El cambio de esquema en MongoDB y la DML quedan registrados en
+`bitacora.md`. No se conectó a producción ni se cargó el DW.
 
 ## Arranque
 
@@ -61,8 +63,8 @@ La configuración inválida nombra la variable afectada sin imprimir su valor.
 
 | Action | Destino | Estado |
 |---|---|---|
-| `GET_DELIVERY_CONTEXT` | `Delivery/Contexto/miContexto` | Implementada; autorización pendiente de T-015 |
-| `CREAR_PEDIDO` | `Delivery/Pedidos/crear` | Implementada; autorización pendiente de T-015 |
+| `GET_DELIVERY_CONTEXT` | `Delivery/Contexto/miContexto` | Implementada y autorizada (9 perfiles) |
+| `CREAR_PEDIDO` | `Delivery/Pedidos/crear` | Implementada y autorizada (`ClienteDelivery`, `Superusuario`) |
 | `OBTENER_PEDIDO` | `Delivery/Pedidos/obtener` | Implementada; solo el dueño del pedido |
 | `LISTAR_MIS_PEDIDOS` | `Delivery/Pedidos/listarMios` | Implementada |
 | `LISTAR_PEDIDOS_POR_COMERCIO` | `Delivery/Pedidos/listarPorComercio` | Implementada |
@@ -83,9 +85,13 @@ no se consulta ni se copia la colección `usuarios` de `auth-service`. El acceso
 a Mongo pasa por `DeliveryRepository` (`src/database/DeliveryRepository.ts`),
 que escribe `schemaVersion=2` y `updated_at` en cada documento.
 
-Para autorizar estas actions hace falta ampliar la DML T-015 con los 15
-descriptores `Delivery/<Clase>/<metodo>` y recargar el caché; sin eso,
-`cache-service` devuelve `UNKNOWN_ACTION` → `403`.
+T-015 cerrado: `auth-service/db/migrations/013_delivery_actions.sql` siembra los
+15 descriptores `Delivery/<Clase>/<metodo>` y su matriz de perfiles. Tras aplicar
+la DML se recargó `cache-service` con `ReloadPermissions` y se verificó por gRPC
+real que cada action devuelve `reason=OK` con su descriptor (perfiles sin
+permiso → `FORBIDDEN`; action inexistente → `UNKNOWN_ACTION`). El catálogo pasó
+de `44/122` a `59/179`; la desviación frente al `45/131` original de la spec se
+debe a que la DML cubre las 14 actions de dominio añadidas después de Q1.
 
 Contrato HTTP propio: `POST /execute` con `{"action":"...","params":{...}}`
 devuelve `{"ok":true,"data":...}` o `application/problem+json` con `status`,
@@ -106,8 +112,9 @@ respondiendo `503`. La URL operativa es directa:
 ## Humo manual
 
 **Parcial**: la BD de desarrollo sí está accesible y fue migrada (ver
-`bitacora.md`); el humo HTTP completo **no ejecutado** porque faltan JWKS y los
-gRPC de `auth-service`/`cache-service`. Con esos servicios levantados, ejecutar:
+`bitacora.md`), y el RBAC se verificó contra `cache-service` por gRPC real
+(`59/179`). El humo HTTP completo **no ejecutado** porque falta el JWKS de
+`auth-service`. Con esos servicios levantados, ejecutar:
 
 ```bash
 curl -i http://127.0.0.1:3003/healthz
@@ -133,9 +140,12 @@ solo contra la BD de desarrollo (T-016 aún no implementada).
   (`ping ok=1`, 5 colecciones); arranque cubierto con dobles.
 - [x] AC-004: JWKS caído y fail-fast verificados con dobles; conexión a MongoDB
   verificada contra la BD real de desarrollo.
-- [ ] AC-013 `[PENDIENTE T-015]`: la DML `013_delivery_actions.sql` está
-  pausada por decisión del responsable; sin recarga, la `action` devuelve
-  `UNKNOWN_ACTION` → `403`.
+- [x] AC-013: `013_delivery_actions.sql` escrita y aplicada en Neon de
+  desarrollo; catálogo `44/122` → `59/179`, 15 descriptores `Delivery` y caché
+  recargada (`actionCount=59`, `permissionCount=179`). Verificado por gRPC real:
+  `reason=OK` y descriptor correcto; sin permiso → `FORBIDDEN`, action inexistente
+  → `UNKNOWN_ACTION`. Desviación documentada: la spec preveía `45/131` para una
+  sola action; la instrucción de continuar T-015 amplió la DML a las 15 actions.
 - [x] AC-014: contrato v2 aplicado en los documentos (`schemaVersion`,
   `updated_at`, enums de estado y `email` como clave natural) y versado en
   `db/schema.mongodb.dbml`. Desviaciones (camelCase y `Decimal128`) registradas
@@ -145,17 +155,18 @@ solo contra la BD de desarrollo (T-016 aún no implementada).
 - [ ] AC-016 `[BD-PENDIENTE]`: `pnpm run test:integration` y el arnés
   condicionado por `MONGODB_TEST_URI` (T-016) no implementados.
 - [x] Lint, formato y `tsc --noEmit` sin advertencias.
-- [x] *Constitution Check* del plan (§6) confirmado: sin Neon, sin estado RBAC
-  en RAM, sin `.proto` nuevos; Docker diferido como excepción documentada.
+- [x] *Constitution Check* del plan (§6) confirmado: sin DDL en Neon (solo la
+  DML RBAC autorizada en desarrollo), sin estado RBAC en `api-delivery`, sin
+  `.proto` nuevos; Docker diferido como excepción documentada.
 - [x] *Impacto en DW* del plan (§7) documentado: ninguno en `020`;
   `schema_meta` es metadata técnica y no se extrae; `updatedAt` queda como
   convención de marca de agua para `021+`.
-- [x] Cada `action` nueva tiene esquema Zod, método en su BO y prueba; la fila
-  real en `metodo` depende de T-015 (pendiente).
+- [x] Cada `action` nueva tiene esquema Zod, método en su BO, prueba y su fila
+  real en `metodo`, sembrada por T-015 y verificada por gRPC.
 - [x] No hay `queries.yaml`: la validación del Art. 6.5 no aplica (sin SQL).
 - [x] Pruebas de contrato gRPC en verde; no se tocan los `.proto` ajenos.
-- [ ] Migraciones: no se ha aplicado ninguna migración; la DML T-015 no se ha
-  escrito ni ejecutado.
+- [x] Migraciones: `013_delivery_actions.sql` aplicada en Neon de desarrollo
+  (solo DML, idempotente); sin migraciones en producción ni en el DW.
 - [ ] Imagen Docker: diferida por decisión del responsable (plan §6).
 - [x] `/healthz` y `/readyz` implementados y probados con dobles; con BD real
   queda `[BD-PENDIENTE]`.
@@ -177,19 +188,18 @@ Para el cierre total faltan:
 2. **Tipos de dinero y nombres:** migrar montos de `double` a `Decimal128` y
    decidir la convención camelCase (`createdAt`/`updatedAt`) frente al
    `created_at`/`updated_at` real de las colecciones de negocio.
-3. **T-015:** DML RBAC aprobada (44/122 → 45/131) y recarga del caché; hoy solo
-   está documentada, sin archivo SQL creado, y la action devuelve `403`.
-4. **T-016:** arnés `test/integration/` condicionado por `MONGODB_TEST_URI`;
+3. **T-016:** arnés `test/integration/` condicionado por `MONGODB_TEST_URI`;
    sin ella debe omitirse con aviso. Hoy el directorio no existe.
-5. **Humo real:** levantar `auth-service`/`cache-service` (JWKS y gRPC) y
-   verificar `/healthz`, `/readyz` y `POST /execute` en `127.0.0.1:3003`.
-6. **Gateway:** hoy `/api/delivery/` devuelve `503`; faltan `delivery.proto`,
+4. **Humo real:** levantar `auth-service` (JWKS y gRPC); `cache-service` ya se
+   levantó y verificó por gRPC con `59/179`. Falta verificar `/healthz`,
+   `/readyz` y `POST /execute` en `127.0.0.1:3003`.
+5. **Gateway:** hoy `/api/delivery/` devuelve `503`; faltan `delivery.proto`,
    RPC `Execute`, traductor HTTP→gRPC y la ruta.
-7. **Transversales:** auditoría, `Idempotency-Key` para creación de pedidos,
+6. **Transversales:** auditoría, `Idempotency-Key` para creación de pedidos,
    eventos/outbox, leases de repartidor con expiración/TTL, métricas/trazas,
    Docker y CI. `AuthClient.getUserContext` sigue sin cablear, pero ya no es
    necesario para el `email` (viene en el JWT): solo se usaría si se necesita
    un dato vigente de `auth-service`.
-8. **Specs locales:** `specs/` está ignorada por git y en parte describe
+7. **Specs locales:** `specs/` está ignorada por git y en parte describe
    `schemaVersion = 1` y “sin BD”: reflejar el contrato v2 en
    `db/schema.mongodb.dbml`, README y bitácora, que sí se versionan.
