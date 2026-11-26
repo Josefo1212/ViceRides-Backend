@@ -1344,3 +1344,18 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** `pytest` **51/51**, 2 integraciones omitidas, `ruff check`
   y `mypy --strict src` en verde. Sin conexiones a BD ni al DW.
 - Siguiente tarea: T-008 (transformación de hechos).
+
+## 2026-11-25 — T-008: transformación de hechos
+
+- **Prueba primero:** `test/unit/transform_facts.test.py` (FR-008/FR-009/
+  FR-010/AC-007/AC-008) escrito antes de los módulos; `pytest` falló con
+  `ModuleNotFoundError: etl_worker.transform.pagos` (rojo). La prueba del
+  catálogo se amplió para exigir la nueva query `usuario_email`.
+- **Cambio:** `transform/viajes.py` y `transform/pagos.py` construyen
+  `fact_viaje` y `fact_pago` con llaves naturales, FK por email normalizado y
+  estado homologado; todos los montos/tasas son `Decimal` y un `float` se
+  rechaza. Se añadió `usuario_email` a `queries.yaml` para resolver al
+  pasajero sin escribir en Neon (solo `SELECT`).
+- **Verificación:** `pytest` **58/58**, 2 integraciones omitidas, `ruff check`
+  y `mypy --strict src` en verde. Sin conexiones a BD ni al DW.
+- Siguiente tarea: T-009 (sink `dry-run` y orquestación CLI).

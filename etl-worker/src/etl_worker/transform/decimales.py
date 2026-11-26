@@ -23,6 +23,12 @@ def a_decimal(valor: object) -> Decimal:
     raise TransformError("monto no convertible")
 
 
+def a_decimal_opcional(valor: object) -> Decimal | None:
+    if valor is None:
+        return None
+    return a_decimal(valor)
+
+
 def serializar_decimal(valor: Decimal) -> str:
     """Representación estable para JSONL: cadena, nunca número binario."""
     return str(valor)

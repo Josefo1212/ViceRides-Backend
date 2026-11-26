@@ -14,6 +14,7 @@ ENTIDADES = {
     "entidad_federal",
     "ciudad",
     "persona",
+    "usuario_email",
     "zona",
     "conductor",
     "vehiculo",

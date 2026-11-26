@@ -29,6 +29,27 @@ def texto(fila: Fila, nombre: str) -> str:
     return valor
 
 
+def entero_opcional(fila: Fila, nombre: str) -> int | None:
+    valor = campo(fila, nombre)
+    if valor is None:
+        return None
+    if isinstance(valor, bool) or not isinstance(valor, (int, str)):
+        raise TransformError(f"entero inválido: {nombre}")
+    try:
+        return int(valor)
+    except ValueError:
+        raise TransformError(f"entero inválido: {nombre}") from None
+
+
+def texto_opcional(fila: Fila, nombre: str) -> str | None:
+    valor = campo(fila, nombre)
+    if valor is None:
+        return None
+    if not isinstance(valor, str):
+        raise TransformError(f"texto inválido: {nombre}")
+    return valor
+
+
 def bandera(fila: Fila, nombre: str) -> bool:
     valor = campo(fila, nombre)
     if not isinstance(valor, bool):

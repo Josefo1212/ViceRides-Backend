@@ -20,6 +20,13 @@
     "id_type": "uuid",
     "watermark_column": "updated_at"
   },
+  "usuario_email": {
+    "description": "Relación usuario→email para resolver el pasajero de viaje",
+    "params": ["watermark", "last_id", "limit"],
+    "sql": "SELECT u.id AS id, p.email AS email, u.updated_at AS updated_at FROM public.usuario u JOIN public.persona p ON p.id = u.persona_id WHERE ($1::timestamptz IS NULL OR (u.updated_at, u.id) > ($1::timestamptz, $2::uuid)) ORDER BY u.updated_at, u.id LIMIT $3",
+    "id_type": "uuid",
+    "watermark_column": "updated_at"
+  },
   "zona": {
     "description": "Zonas con baja lógica; marca de la migración 001_zona_campos.sql",
     "params": ["watermark", "last_id", "limit"],
