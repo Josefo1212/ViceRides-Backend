@@ -15,3 +15,7 @@ class QueriesError(ErrorEtl):
 
 class ExtraccionError(ErrorEtl):
     """Falló la extracción de una entidad (parámetros o conexión)."""
+
+
+class CheckpointError(ErrorEtl):
+    """El checkpoint no se pudo leer o avanzar de forma atómica."""

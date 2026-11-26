@@ -1302,3 +1302,17 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   `ATLAS_TEST_URI`/`OLTP_TEST_DSN`, `ruff check` y `mypy --strict src` en verde.
   Sin conexiones a Atlas, Neon ni DW.
 - Siguiente tarea: T-005 (checkpoint atómico y reintento).
+
+## 2026-11-25 — T-005: checkpoint atómico y reintento
+
+- **Prueba primero:** `test/unit/checkpoint.test.py` (FR-007/AC-005) escrito
+  antes del módulo; `pytest` falló con `ModuleNotFoundError:
+  etl_worker.checkpoint` (rojo).
+- **Cambio:** `checkpoint.py` guarda por `(source, entity)` con
+  `{ watermark, lastId, rows, updatedAt }`, lectura inicial sin marca,
+  comparación monotónica (no retrocede) y escritura atómica temporal +
+  `os.replace`. Un fallo al reemplazar deja el archivo anterior y lanza
+  `CheckpointError`.
+- **Verificación:** `pytest` **25/25**, 2 integraciones omitidas, `ruff check`
+  y `mypy --strict src` en verde. Sin conexiones a BD ni al DW.
+- Siguiente tarea: T-006 (homologación de estados y email normalizado).
