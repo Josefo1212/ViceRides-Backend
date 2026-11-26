@@ -1399,3 +1399,21 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   `mode=dry-run`; una llamada directa a `Logger.evento` con DSN y correo mostró
   ambos como `[REDACTADO]`. Sin conexiones a Neon, Atlas ni DW.
 - Siguiente tarea: T-011 (DDL propuesto del DW, nunca aplicado).
+
+## 2026-11-25 — T-011: DDL propuesto del esquema estrella
+
+- **Prueba primero:** `test/unit/ddl.test.py` (FR-012/AC-011/AC-017) escrito
+  antes del SQL; `pytest` falló con `FileNotFoundError` para
+  `db/migrations/001_dw_star.sql` (rojo).
+- **Cambio:** `db/migrations/001_dw_star.sql` versiona, sin aplicar, el esquema
+  `etl` y ocho tablas (`etl_checkpoint`, cinco dimensiones y dos hechos) con
+  `CREATE SCHEMA/TABLE IF NOT EXISTS`, llaves naturales, FK y tipos `NUMERIC`,
+  `TIMESTAMPTZ` y `boolean`. El `INSERT ... ON CONFLICT` para el loader queda
+  documentado como comentario `[DW-PENDIENTE]`: no hay DML ejecutable. No se
+  tocó `db/init.sql` ni `db/schema.dbml`.
+- **Verificación:** `pytest` **77/77**, 2 integraciones omitidas, `ruff check` y
+  `mypy --strict src` en verde. La suite lee el SQL como texto, monkeypatchea
+  `psycopg.connect` para fallar si se intenta conectar y comprueba que ningún
+  módulo de producción abre el DDL. **DDL no aplicado**; requiere aprobación
+  explícita y un DW disponible.
+- Siguiente tarea: T-012 (documentación y DoD parcial).
