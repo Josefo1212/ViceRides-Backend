@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 const raiz = join(import.meta.dirname, '..', '..');
 const leer = (archivo: string): string => readFileSync(join(raiz, archivo), 'utf8');
 
-describe('T-017: cierre documental y DoD sin BD en Atlas', () => {
+describe('T-017: cierre documental y DoD con BD en Atlas', () => {
   it('documenta arranque, variables, actions, gateway, humo y estado de la DoD', () => {
     const doc = leer('README.md');
 
@@ -35,10 +35,14 @@ describe('T-017: cierre documental y DoD sin BD en Atlas', () => {
     }
   });
 
-  it('deja sin tachar los AC que dependen de MongoDB o de la DML pendiente', () => {
+  it('marca los AC de MongoDB como superados y deja pendientes DML e integración', () => {
     const doc = leer('README.md');
 
-    for (const ac of ['AC-003', 'AC-004', 'AC-013', 'AC-014', 'AC-015', 'AC-016']) {
+    for (const ac of ['AC-003', 'AC-004', 'AC-014', 'AC-015']) {
+      expect(doc).toMatch(new RegExp(`- \\[x\\] ${ac}\\b`));
+      expect(doc).not.toMatch(new RegExp(`- \\[ \\] ${ac}\\b`));
+    }
+    for (const ac of ['AC-013', 'AC-016']) {
       expect(doc).toMatch(new RegExp(`- \\[ \\] ${ac}\\b`));
       expect(doc).not.toMatch(new RegExp(`- \\[x\\] ${ac}\\b`, 'i'));
     }

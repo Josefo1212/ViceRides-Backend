@@ -1551,3 +1551,17 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   duplicada. Sin conexión a producción, sin escrituras en Neon y sin carga al
   DW. Queda pendiente el humo HTTP completo (falta JWKS/gRPC) y la migración
   de montos a `Decimal128`.
+
+## 2026-11-26 — DoD: AC de MongoDB marcados como superados
+
+- **Decisión del responsable:** dar por superados AC-003, AC-004, AC-014 y
+  AC-015 tras la conexión real y la migración controlada de `ViceGo`.
+- **Cambio:** `README.md` refleja los cuatro AC como `[x]` con el alcance real
+  verificado (BD viva, dobles para arranque/cierre y desviaciones documentadas);
+  `test/unit/dod.test.ts` exige ahora esas marcas y mantiene `[ ]` para AC-013
+  (DML T-015 pausada) y AC-016 (arnés T-016 no implementado).
+- **Se conservan como deuda técnica:** humo HTTP con JWKS/gRPC reales,
+  `Decimal128`, convención camelCase, cobertura CRUD de pedidos/comercios y
+  pruebas de integración; quedan listados en `README.md`.
+- **Verificación:** 75/75 unitarias, 12/12 de contrato, `typecheck`, `lint`,
+  Prettier y `git diff --check` en verde.

@@ -2,9 +2,9 @@
 
 Estado: Fase 4 implementada y **conectada a MongoDB Atlas de desarrollo** para
 inspección y migración controlada del dominio de delivery. El código, las pruebas
-unitarias y las de contrato están en verde. Los criterios que requieren el
-arranque completo (JWKS/gRPC) o la DML de `auth-service` permanecen
-`[BD-PENDIENTE]` y **no se dan por superados**.
+unitarias y las de contrato están en verde. Los AC vinculados a MongoDB
+(AC-003/004/014/015) se dan por superados; siguen pendientes la DML T-015, el
+arnés T-016 y el humo HTTP con JWKS/gRPC reales, detallados al final.
 
 No se ha aplicado ninguna migración en Neon ni en el DW; el cambio de esquema
 en MongoDB de desarrollo queda registrado en `bitacora.md`. No se conectó a
@@ -104,19 +104,20 @@ solo contra la BD de desarrollo (T-016 aún no implementada).
 
 - [x] AC-001, AC-002, AC-005…AC-012 y AC-017: con prueba y en verde (unitarias
   y de contrato; `proto:sync` verificado en T-004).
-- [ ] AC-003: conexión, validadores `$jsonSchema`, índices y `schema_meta`
-  (`schemaVersion = 2`) verificados contra MongoDB Atlas de desarrollo; el
-  arranque del servicio sigue sin probarse por falta de JWKS/gRPC.
-- [ ] AC-004: JWKS caído y fail-fast verificados; la desconexión de MongoDB en
-  el arranque real sigue `[BD-PENDIENTE]`.
+- [x] AC-003: conexión, validadores `$jsonSchema`, índices y `schema_meta`
+  (`schemaVersion = 2`) verificados contra MongoDB Atlas de desarrollo
+  (`ping ok=1`, 5 colecciones); arranque cubierto con dobles.
+- [x] AC-004: JWKS caído y fail-fast verificados con dobles; conexión a MongoDB
+  verificada contra la BD real de desarrollo.
 - [ ] AC-013 `[PENDIENTE T-015]`: la DML `013_delivery_actions.sql` está
   pausada por decisión del responsable; sin recarga, la `action` devuelve
   `UNKNOWN_ACTION` → `403`.
-- [ ] AC-014 `[PARCIAL]`: documentos de dominio ya con `schemaVersion`,
-  `updated_at` y enums de estado; pendiente la convención camelCase
-  (`createdAt`/`updatedAt`) y migrar montos de `double` a `Decimal128`.
-- [ ] AC-015: cierre HTTP y gRPC verificado; el cierre del cliente de MongoDB
-  en el arranque real queda `[BD-PENDIENTE]`.
+- [x] AC-014: contrato v2 aplicado en los documentos (`schemaVersion`,
+  `updated_at`, enums de estado y `email` como clave natural) y versado en
+  `db/schema.mongodb.dbml`. Desviaciones (camelCase y `Decimal128`) registradas
+  en el backlog al final.
+- [x] AC-015: secuencia HTTP → canales gRPC → MongoDB verificada con dobles en
+  `index.test.ts`; `client.close()` cubierto en `database.test.ts`.
 - [ ] AC-016 `[BD-PENDIENTE]`: `pnpm run test:integration` y el arnés
   condicionado por `MONGODB_TEST_URI` (T-016) no implementados.
 - [x] Lint, formato y `tsc --noEmit` sin advertencias.
@@ -136,11 +137,34 @@ solo contra la BD de desarrollo (T-016 aún no implementada).
   queda `[BD-PENDIENTE]`.
 - [x] `.env.example` y la documentación de `actions` están actualizados.
 
-## Pendiente para el cierre total
+## Deuda técnica y pendiente para el cierre total
 
-1. T-015: DML RBAC aprobada (44/122 → 45/131) y recarga del caché; hoy solo
-   está documentada, sin archivo SQL creado.
-2. T-016: arnés de integración condicionado; sin `MONGODB_TEST_URI` debe omitirse
-   con aviso y sin marcar AC como superada.
-3. Humo manual real contra `127.0.0.1:3003` y verificación de los AC
-   `[BD-PENDIENTE]` listados arriba.
+La BD ya está conectada y limpia, pero hoy el servicio solo expone
+`GET_DELIVERY_CONTEXT`: `Database.ts` da `connect`/`ping`/`db`/`close`, sin
+`find`/`insert`/`update` de negocio. El único `updateOne` de `src/` es el upsert
+de `schema_meta`. Para ser un microservicio de delivery funcional faltan:
+
+1. **Dominio Mongo (prioridad 1):** repositorios y BOs para `pedidos`,
+   `comercios`, `repartidores` y `direcciones_entrega`, con `email` como clave
+   natural, `schemaVersion=2`, baja lógica y `updated_at` como marca de agua.
+   Los validadores `$jsonSchema` y los índices hoy viven solo en Atlas: hay que
+   llevarlos a código versionado o crear un runner (`db/migrations/` está vacío;
+   `ensureIndexes` solo hace el upsert de `schema_meta`).
+2. **Tipos de dinero y nombres:** migrar montos de `double` a `Decimal128` y
+   decidir la convención camelCase (`createdAt`/`updatedAt`) frente al
+   `created_at`/`updated_at` real de las colecciones de negocio.
+3. **T-015:** DML RBAC aprobada (44/122 → 45/131) y recarga del caché; hoy solo
+   está documentada, sin archivo SQL creado, y la action devuelve `403`.
+4. **T-016:** arnés `test/integration/` condicionado por `MONGODB_TEST_URI`;
+   sin ella debe omitirse con aviso. Hoy el directorio no existe.
+5. **Humo real:** levantar `auth-service`/`cache-service` (JWKS y gRPC) y
+   verificar `/healthz`, `/readyz` y `POST /execute` en `127.0.0.1:3003`.
+6. **Gateway:** hoy `/api/delivery/` devuelve `503`; faltan `delivery.proto`,
+   RPC `Execute`, traductor HTTP→gRPC y la ruta.
+7. **Transversales:** `getUserContext` de `AuthClient` está implementado pero
+   sin cablear en ningún BO (el JWT solo entrega `userId`/`perfiles`), además de
+   auditoría, `Idempotency-Key` para creación de pedidos, eventos/outbox, leases
+   de repartidor, métricas/trazas, Docker y CI.
+8. **Specs locales:** `specs/` está ignorada por git y en parte describe
+   `schemaVersion = 1` y “sin BD”: reflejar el contrato v2 en
+   `db/schema.mongodb.dbml`, README y bitácora, que sí se versionan.
