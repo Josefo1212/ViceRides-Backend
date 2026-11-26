@@ -1485,3 +1485,14 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
 - **Verificación:** 261/261 unitarias, `typecheck` y `lint` en verde; Prettier
   limpio en los archivos tocados. `src/grpc/server.ts` y
   `src/services/executeAction.ts` ya estaban desformateados en `HEAD`.
+
+## 2026-11-26 — Patrón payroll: conexión BD en api-delivery
+
+- **Prueba primero:** `test/unit/database.test.ts` importó `createClient` desde
+  `src/config/database.ts` y falló con `Cannot find module` (rojo).
+- **Cambio:** nuevo `src/config/database.ts` con `createClient`,
+  `createConnection` (`{ client, dbName }`) y el `MongoClientFactory`;
+  `Database.ts` consume esa conexión (acepta la configuración directa para los
+  dobles de prueba); `index.ts` cablea `createDatabase(createConnection(config))`.
+- **Verificación:** 75/75 unitarias, 12/12 de contrato, `typecheck`, `lint` y
+  `format` en verde. Sin conexión real a Atlas durante las pruebas.

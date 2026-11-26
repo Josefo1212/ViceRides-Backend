@@ -1,6 +1,7 @@
 import type { Db } from 'mongodb';
 import { pathToFileURL } from 'node:url';
 import { buildApp, type AppOptions } from './app.js';
+import { createConnection } from './config/database.js';
 import { loadConfig, type Config } from './config/env.js';
 import { createDatabase, type Database } from './database/Database.js';
 import { createAuthClient, type AuthClient } from './grpc/AuthClient.js';
@@ -167,7 +168,7 @@ const main = async (): Promise<void> => {
     const config = loadConfig();
     logger = createLogger({ level: config.LOG_LEVEL, serviceName: config.SERVICE_NAME });
 
-    const db = createDatabase(config);
+    const db = createDatabase(createConnection(config));
     const auth = createAuthClient({
       address: config.AUTH_GRPC_ADDRESS,
       timeoutMs: config.AUTH_GRPC_TIMEOUT_MS,

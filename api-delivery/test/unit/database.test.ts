@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createClient } from '../../src/config/database.js';
 import type { Config } from '../../src/config/env.js';
 import { createDatabase } from '../../src/database/Database.js';
 
@@ -38,6 +39,31 @@ const fakeClient = () => {
   };
   return { client, calls, collection };
 };
+
+describe('configuración de la conexión (patrón payroll)', () => {
+  it('config/database crea el cliente con la URI, el timeout y el pool', () => {
+    const { client } = fakeClient();
+    const factory = vi.fn(() => client as never);
+
+    createClient(config(), factory);
+
+    expect(factory).toHaveBeenCalledWith('mongodb://127.0.0.1:27017', {
+      serverSelectionTimeoutMS: 5000,
+      maxPoolSize: 10,
+    });
+  });
+
+  it('createDatabase acepta la conexión ya creada por config/database', async () => {
+    const { client, calls } = fakeClient();
+    const database = createDatabase({ client: client as never, dbName: 'db_delivery' });
+
+    await database.connect();
+    await database.ping();
+
+    expect(calls.connect).toBe(1);
+    expect(calls.commands).toEqual([{ ping: 1 }]);
+  });
+});
 
 describe('cliente MongoDB (T-004 / FR-003 / AC-003)', () => {
   it('usa la URI, la base propia y un pool/timeout pequeños', async () => {
