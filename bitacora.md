@@ -1194,3 +1194,51 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   `cache-service`.
 - **Pendiente:** T-015 (DML RBAC y recarga) y T-016 (integración condicionada);
   el cierre total de la spec 020 no se declara hasta que exista BD de desarrollo.
+
+## 2026-11-25 — Fase 5: spec 040 redactada (compuerta de Spec abierta)
+
+- **Requerimiento del responsable:** avanzar `etl-worker` (Data Warehouse) sin
+  warehouse disponible, con el mismo rigor SDD y sin tocar BD real.
+- **Decisiones Q1…Q5 aprobadas por el responsable:** Python 3.12 + `uv` +
+  `pytest`/`ruff`/`mypy`; alcance base + `dry-run` sin escribir en el DW;
+  fuentes Neon OLTP y conector Atlas preparado con dobles; checkpoints en JSON
+  local (dry-run) y tabla `etl.etl_checkpoint` propuesta (real); homologación
+  1:1 de estados decidida en el ETL.
+- **Borrador:** `etl-worker/specs/040-base-etl/spec.md`. No hay `plan.md`,
+  `tasks.md` ni código de producción. El `dry-run` no exige DSNs y no abre
+  conexiones a Neon, Atlas ni DW; la carga real y sus AC quedan
+  `[DW-PENDIENTE]`.
+- **Estado:** compuerta de Spec abierta; **esperando aprobación del borrador**
+  para redactar `plan.md`. Sin migraciones, sin conexiones y sin cambios en los
+  servicios operativos.
+
+## 2026-11-25 — Spec 040 aprobada; plan redactado (compuerta de Plan abierta)
+
+- **Compuerta de Spec cerrada:** el responsable aprobó
+  `etl-worker/specs/040-base-etl/spec.md` con Q1…Q5.
+- **Plan redactado:** `etl-worker/specs/040-base-etl/plan.md` y
+  `data-model.md` (borrador). Incluye Constitution Check artículo por artículo,
+  *Impacto en DW* y la excepción documentada del Art. VII.1 (sin Docker) y del
+  Art. IX.6 (avance de Fase 5 autorizado explícitamente).
+- **Diseño:** `dry-run` por defecto con dobles y sin DSNs obligatorios;
+  extracción por tupla `(updated_at, id)`, snapshot completo para los dos
+  catálogos sin marca; homologación 1:1 en `transform/states.py`; checkpoint
+  atómico; DDL `001_dw_star.sql` **propuesto, no aplicado**.
+- **Estado:** compuerta de Plan abierta; **esperando aprobación para escribir
+  `tasks.md`**. Sin código, sin migraciones y sin conexiones a DW/OLTP/Atlas.
+
+## 2026-11-25 — Plan aprobado; tasks de 040 redactadas (compuerta de Tasks abierta)
+
+- **Compuerta de Plan cerrada:** el responsable aprobó `plan.md` y
+  `data-model.md` de 040.
+- **`tasks.md` redactado** (borrador): T-001…T-013 en cinco bloques, con prueba
+  roja antes de cada implementación, trazabilidad FR/AC, un commit por tarea
+  (salvo T-013, solo verificación) y marcadores `[DW-PENDIENTE]` para la carga
+  real.
+- **Estado:** compuerta de Tasks abierta; **esperando aprobación para escribir
+  código de producción**. No se ha ejecutado DDL ni se ha conectado a Neon,
+  Atlas ni DW.
+
+- **Compuerta de Tasks cerrada (2026-11-25):** el responsable aprobó
+  `tasks.md`. Se inicia la implementación con un commit por tarea, sin DDL,
+  sin migraciones y sin conexiones a Neon, Atlas ni DW.
