@@ -14,7 +14,7 @@ describe('T-017: cierre documental y DoD con BD en Atlas', () => {
       '## Variables de entorno',
       '## Actions',
       '## Limitaciones del gateway',
-      '## Humo manual',
+      '## Humo real',
       '## Estado de la DoD',
     ]) {
       expect(doc).toContain(seccion);
@@ -28,6 +28,8 @@ describe('T-017: cierre documental y DoD con BD en Atlas', () => {
       'GET_DELIVERY_CONTEXT',
       'Delivery/Contexto/miContexto',
       'MONGODB_TEST_URI',
+      'Humo real ejecutado',
+      'actionCount=59',
       'Constitution Check',
       'Impacto en DW',
     ]) {

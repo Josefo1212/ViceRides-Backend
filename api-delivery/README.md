@@ -4,8 +4,8 @@ Estado: Fase 4 implementada y **conectada a MongoDB Atlas de desarrollo** para
 inspección y migración controlada del dominio de delivery. El código, las pruebas
 unitarias, las de contrato y las de integración están en verde. Los AC
 vinculados a MongoDB (AC-003/004/014/015), la DML RBAC (AC-013) y el arnés
-condicionado (AC-016) se dan por superados; sigue pendiente el humo HTTP con los
-servicios externos en marcha, detallado al final.
+condicionado (AC-016) se dan por superados; el humo HTTP con los servicios
+externos en marcha también se ejecutó. Los detalles quedan al final.
 
 La DML `013_delivery_actions.sql` se aplicó en **Neon de desarrollo** y la caché
 RBAC se recargó por gRPC (`59` actions / `179` permisos, 15 descriptores
@@ -109,28 +109,45 @@ respondiendo `503`. La URL operativa es directa:
 `http://127.0.0.1:3003/execute`. Tampoco hay WebSocket, auditoría ni
 `Idempotency-Key` en `020` (Q7).
 
-## Humo manual
+## Humo real
 
-**Parcial**: la BD de desarrollo sí está accesible y fue migrada (ver
-`bitacora.md`), y el RBAC se verificó contra `cache-service` por gRPC real
-(`59/179`). El humo HTTP completo **no ejecutado** porque falta el JWKS de
-`auth-service`. El arnés T-016 ya cubre `/healthz`, `/readyz` y `POST /execute`
-con JWKS y RBAC reales por gRPC en proceso contra `db_delivery_test`. Con esos
-servicios levantados, ejecutar:
+**Ejecutado** el 2026-11-26 contra entornos de desarrollo: `auth-service`
+(`:3001`/`:50051`), `cache-service` (`:3004`/`:50052`) y `api-delivery`
+(`:3003`) arrancados con sus `.env`. `cache-service` cargó el RBAC real desde
+Neon dev (`actionCount=59`, `permissionCount=179`). La BD usada por
+`api-delivery` fue la de desarrollo (`MONGO_DB_NAME=ViceGo`) y la única action
+ejecutada es de solo lectura.
+
+Resultado observado:
+
+- `GET /healthz` → `200 {"status":"ok"}`; `GET /readyz` → `200
+  {"status":"ready"}`.
+- `POST /login` en `auth-service` con el usuario de seed de desarrollo →
+  `200`; JWT real con `kid=auth-1`, `iss=viceRides-auth`, `aud=viceRides` y
+  perfiles `[11,12,13,14,68,70,71,73,74]` (incluye `ClienteDelivery=68`).
+- `POST /execute` con `GET_DELIVERY_CONTEXT` → `200 {"ok":true,"data":
+  {"userId":...,"perfiles":[...],"requestId":...}}`.
+- Sin token → `401 Unauthorized`; con una action inexistente → `403
+  Forbidden`.
+- `gateway` no se levantó: su `node_modules` local tiene un shim roto de
+  `esbuild`. `/api/delivery/` sigue fuera de alcance (AC-017).
+
+Reproducción:
 
 ```bash
+TOKEN=$(curl -fsS -X POST http://127.0.0.1:3001/login \
+  -H 'content-type: application/json' \
+  -d '{"identifier":"<usuario-seed>","password":"<password-seed>"}' \
+  | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).data.accessToken')
 curl -i http://127.0.0.1:3003/healthz
 curl -i http://127.0.0.1:3003/readyz
 curl -i -X POST http://127.0.0.1:3003/execute \
   -H 'content-type: application/json' \
-  -H 'authorization: Bearer <access-token>' \
+  -H "authorization: Bearer $TOKEN" \
   -d '{"action":"GET_DELIVERY_CONTEXT","params":{}}'
 ```
 
-Esperado: `/healthz` → `200 {"status":"ok"}`; `/readyz` → `200
-{"status":"ready"}`; `/execute` → `200 {"ok":true,"data":{"userId":...,
-"perfiles":...,"requestId":...}}`. Sin token → `401`; con el caché caído →
-`503`; `pnpm run test:integration` corre contra `db_delivery_test` (BD `*_test`
+`pnpm run test:integration` corre contra `db_delivery_test` (BD `*_test`
 distinta de la principal) cuando se define `MONGODB_TEST_URI`, y se omite con
 aviso explícito si falta.
 
@@ -176,8 +193,11 @@ aviso explícito si falta.
 - [x] Migraciones: `013_delivery_actions.sql` aplicada en Neon de desarrollo
   (solo DML, idempotente); sin migraciones en producción ni en el DW.
 - [ ] Imagen Docker: diferida por decisión del responsable (plan §6).
-- [x] `/healthz` y `/readyz` implementados, probados con dobles y verificados
-  contra BD real en la integración T-016.
+- [x] `/healthz` y `/readyz` implementados, probados con dobles, verificados
+  contra BD real en T-016 y contra los tres servicios en marcha en el humo real.
+- [x] Humo real ejecutado: JWKS y token de `auth-service`, RBAC `59/179` de
+  `cache-service` y Mongo de desarrollo; `200/200/200`, `401` sin token y `403`
+  para action desconocida. Sin producción, sin DW y sin acción de escritura.
 - [x] `.env.example` y la documentación de `actions` están actualizados.
 
 ## Deuda técnica y pendiente para el cierre total
@@ -187,7 +207,8 @@ La BD está conectada y limpia, y el dominio ya está implementado:
 actions para pedidos, comercios, repartidores y direcciones (85 unitarias y 12
 de contrato en verde; consulta real de solo lectura verificada contra Atlas).
 T-016 añade 6 pruebas de la guarda y 5 de integración real en `db_delivery_test`
-(11/11). Para el cierre total faltan:
+(11/11); el humo real con los tres servicios en marcha también está en verde.
+Para el cierre total faltan:
 
 1. **Infraestructura del esquema:** los validadores `$jsonSchema` y los índices
    hoy viven solo en Atlas; hay que llevarlos a código versionado o crear un
@@ -197,16 +218,14 @@ T-016 añade 6 pruebas de la guarda y 5 de integración real en `db_delivery_tes
 2. **Tipos de dinero y nombres:** migrar montos de `double` a `Decimal128` y
    decidir la convención camelCase (`createdAt`/`updatedAt`) frente al
    `created_at`/`updated_at` real de las colecciones de negocio.
-3. **Humo real:** levantar `auth-service` (JWKS y gRPC) y verificar el arranque
-   del servicio contra `MONGO_URI`; el RFC T-016 ya validó HTTP/gRPC/Mongo con
-   `db_delivery_test`. `cache-service` se verificó por gRPC con `59/179`.
-4. **Gateway:** hoy `/api/delivery/` devuelve `503`; faltan `delivery.proto`,
-   RPC `Execute`, traductor HTTP→gRPC y la ruta.
-5. **Transversales:** auditoría, `Idempotency-Key` para creación de pedidos,
+3. **Gateway:** no se levantó durante el humo (shim de `esbuild` roto en su
+   `node_modules` local) y `/api/delivery/` sigue fuera de alcance; faltan
+   `delivery.proto`, RPC `Execute`, traductor HTTP→gRPC y la ruta.
+4. **Transversales:** auditoría, `Idempotency-Key` para creación de pedidos,
    eventos/outbox, leases de repartidor con expiración/TTL, métricas/trazas,
    Docker y CI. `AuthClient.getUserContext` sigue sin cablear, pero ya no es
    necesario para el `email` (viene en el JWT): solo se usaría si se necesita
    un dato vigente de `auth-service`.
-6. **Specs locales:** `specs/` está ignorada por git y en parte describe
+5. **Specs locales:** `specs/` está ignorada por git y en parte describe
    `schemaVersion = 1` y “sin BD”: reflejar el contrato v2 en
    `db/schema.mongodb.dbml`, README y bitácora, que sí se versionan.

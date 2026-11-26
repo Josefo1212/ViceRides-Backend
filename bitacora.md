@@ -1664,3 +1664,30 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   `api-delivery`; `git diff --check` sin problemas.
 - **Sigue pendiente:** humo HTTP con los servicios externos en marcha,
   validadores/índices de Mongo en código, `Decimal128`, gateway y transversales.
+
+## 2026-11-26 — Humo real: `auth-service` + `cache-service` + `api-delivery`
+
+- **Arranque:** se levantaron los tres servicios con sus `.env` de desarrollo.
+  `cache-service` cargó el RBAC real desde Neon dev al arrancar
+  (`actionCount=59`, `permissionCount=179`); `auth-service` abrió `:3001` y
+  gRPC `:50051` con JWKS `kid=auth-1`; `api-delivery` abrió `:3003` contra
+  `MONGO_DB_NAME=ViceGo` y los gRPC por defecto `:50051`/`:50052`.
+- **Token real:** `POST /login` con `admin_prueba` del seed de desarrollo
+  devolvió `200` y un JWT con `iss=viceRides-auth`, `aud=viceRides`, `kid=auth-1`
+  y perfiles `[11,12,13,14,68,70,71,73,74]`. La credencial no se registró.
+- **Humo HTTP:** `/healthz` → `200 {"status":"ok"}`, `/readyz` → `200
+  {"status":"ready"}` y `POST /execute` con `GET_DELIVERY_CONTEXT` → `200
+  {"ok":true,"data":{"userId":...,"perfiles":[...],"requestId":...}}`. Sin token
+  → `401 Unauthorized`; con `NO_EXISTE` → `403 Forbidden`. Solo se ejecutó una
+  action de lectura, sin escribir en Mongo.
+- **Gateway:** no se levantó: `pnpm dev` falló por un shim roto de `esbuild` en
+  `gateway/node_modules` (fallo preexistente, ajeno a esta tarea). AC-017 sigue
+  fuera de alcance.
+- **Limpieza:** los tres procesos se terminaron con `SIGTERM`; `ss` confirmó
+  `PUERTOS_LIBRES` en `3001`, `3003`, `3004`, `50051` y `50052`. El token se
+  guardó solo en `/tmp/opencode` y se borró al terminar.
+- **Documentación:** `api-delivery/README.md` pasa la sección “Humo manual” a
+  “Humo real”, registra los resultados y añade el humo a la DoD; `dod.test.ts`
+  refleja el nuevo encabezado y las marcas.
+- **Sigue pendiente:** validadores/índices de Mongo en código, `Decimal128`,
+  gateway y transversales. Sin producción ni DW.
