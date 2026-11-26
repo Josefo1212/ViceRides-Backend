@@ -8,6 +8,7 @@ from etl_worker.checkpoint import Checkpoint, CheckpointStore
 from etl_worker.config import Config
 from etl_worker.extract.base import Fila, Source
 from etl_worker.load.base import Sink
+from etl_worker.logging import Logger
 from etl_worker.transform.comun import texto
 from etl_worker.transform.flota import transformar_conductor, transformar_vehiculo
 from etl_worker.transform.geografia import transformar_geografia, transformar_persona
@@ -45,6 +46,7 @@ def correr(
     """Ejecuta una corrida `dry-run` completa y atómica por entidad."""
     orden = tuple(nombre for nombre in ORDEN if entidades is None or nombre in entidades)
     run_id = uuid4().hex
+    logger = Logger(run_id, nivel=config.log_level)
 
     extraidas: dict[str, list[Fila]] = {}
     marcas: dict[str, Checkpoint] = {}
@@ -64,6 +66,7 @@ def correr(
     }
     for nombre, filas in transformadas.items():
         sink.write(nombre, filas, run_id)
+        logger.evento(nombre, marcas[nombre].watermark, len(filas))
 
     for nombre, marca in marcas.items():
         if marca.watermark is not None:

@@ -1379,3 +1379,23 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   etl_worker --dry-run --entity persona` terminó con código 0 y creó
   `output/persona.jsonl` vacío; sin DW, sin DSNs y sin conexiones.
 - Siguiente tarea: T-010 (logs JSON, señales y apagado ordenado).
+
+## 2026-11-25 — T-010: logs JSON, señales y fallo de arranque
+
+- **Prueba primero:** `test/unit/logging.test.py` y `test/unit/cli.test.py`
+  (FR-014/FR-015/AC-014/AC-015/AC-017) escritos antes de los módulos;
+  `pytest` falló con `ModuleNotFoundError: etl_worker.logging` /
+  `etl_worker.shutdown` (rojo).
+- **Cambio:** `logging.py` emite una línea JSON por entidad con `runId`, `ts`,
+  `level`, `entity`, `watermark`, `rows` y `mode=dry-run`, y redacta URIs,
+  correos y secretos antes de imprimir. `shutdown.py` instala `SIGINT`/`SIGTERM`
+  con `Apagado` idempotente que cierra una sola vez y sale con código 0.
+  `run.py` registra un evento por entidad ya persistida; `cli.py` instala los
+  manejadores durante la corrida y los restaura al terminar. `DW_DSN` sigue
+  abortando en `load_config` sin abrir conexión.
+- **Verificación:** `pytest` **70/70**, 2 integraciones omitidas, `ruff check` y
+  `mypy --strict src` en verde. Humo local: `NODE_ENV=test uv run python -m
+  etl_worker --dry-run --entity persona` terminó con código 0 y emitió JSON con
+  `mode=dry-run`; una llamada directa a `Logger.evento` con DSN y correo mostró
+  ambos como `[REDACTADO]`. Sin conexiones a Neon, Atlas ni DW.
+- Siguiente tarea: T-011 (DDL propuesto del DW, nunca aplicado).

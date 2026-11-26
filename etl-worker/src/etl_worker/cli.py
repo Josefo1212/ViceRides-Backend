@@ -1,6 +1,7 @@
 """CLI del worker: en `040` solo existe el modo `dry-run`."""
 
 import argparse
+import signal
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,7 @@ from etl_worker.errors import ConfigError, ErrorEtl
 from etl_worker.extract.base import Fila
 from etl_worker.load.dry_run import DryRunSink
 from etl_worker.run import ORDEN, correr
+from etl_worker.shutdown import Apagado, instalar_apagado
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,9 @@ class _FuenteVacia:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    anterior_int = signal.getsignal(signal.SIGINT)
+    anterior_term = signal.getsignal(signal.SIGTERM)
+    instalar_apagado(Apagado())
     try:
         config = load_config()
         if not config.dry_run or not args.dry_run:
@@ -65,4 +70,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ErrorEtl as exc:
         print(f"etl-worker: {exc}")
         return 1
+    finally:
+        signal.signal(signal.SIGINT, anterior_int)
+        signal.signal(signal.SIGTERM, anterior_term)
     return 0
