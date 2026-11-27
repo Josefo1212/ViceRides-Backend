@@ -5,10 +5,11 @@ import { loadProto } from './loadProto.js';
 export interface GatewayClients {
   readonly auth: ExecuteClient;
   readonly viajes: ExecuteClient;
+  readonly delivery: ExecuteClient;
   close(): void;
 }
 
-/** Un cliente por servicio, ambos sobre protozos propiedad de los servicios. */
+/** Un cliente por servicio, todos sobre protos propiedad de los servicios. */
 export const createClients = (config: Config): GatewayClients => {
   const auth = createExecuteClient(
     loadProto('../../proto/auth.proto', ['vicerides', 'auth', 'v1'], 'AuthService'),
@@ -20,9 +21,15 @@ export const createClients = (config: Config): GatewayClients => {
     config.VIAJES_GRPC_ADDRESS,
     config.GRPC_TIMEOUT_MS,
   );
+  const delivery = createExecuteClient(
+    loadProto('../../proto/delivery.proto', ['vicerides', 'delivery', 'v1'], 'DeliveryService'),
+    config.DELIVERY_GRPC_ADDRESS,
+    config.GRPC_TIMEOUT_MS,
+  );
   const close = (): void => {
     auth.close();
     viajes.close();
+    delivery.close();
   };
-  return { auth, viajes, close };
+  return { auth, viajes, delivery, close };
 };

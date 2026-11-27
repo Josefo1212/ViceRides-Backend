@@ -10,12 +10,24 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
+// Sin daemon de Docker no se puede levantar Nginx; se omiten, no se confunden
+// con un fallo del traductor.
+const dockerDisponible = (() => {
+  try {
+    execFileSync('docker', ['info'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+const testConDocker = dockerDisponible ? test : test.skip;
+
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const GATEWAY_ROOT = join(REPO_ROOT, 'gateway');
 const TEMPLATE = join(GATEWAY_ROOT, 'nginx.conf.template');
 const NGINX_IMAGE = 'nginx:1.29-alpine';
 const VARIABLES =
-  '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM} ${GATEWAY_UPSTREAM_HOST} ${GATEWAY_UPSTREAM_PORT}';
+  '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM} ${DELIVERY_UPSTREAM} ${GATEWAY_UPSTREAM_HOST} ${GATEWAY_UPSTREAM_PORT}';
 const requireFrom = (servicio) => createRequire(join(REPO_ROOT, servicio, 'package.json'));
 
 const leerEnv = (servicio, nombre) => {
@@ -117,6 +129,7 @@ const iniciarNginx = (translatorPort) => {
       PORT: String(gatewayPort),
       AUTH_UPSTREAM: `127.0.0.1:${authPort}`,
       VIAJES_UPSTREAM: `127.0.0.1:${viajesPort}`,
+      DELIVERY_UPSTREAM: '127.0.0.1:3003',
       GATEWAY_UPSTREAM_HOST: '127.0.0.1',
       GATEWAY_UPSTREAM_PORT: String(translatorPort),
     },
@@ -152,6 +165,7 @@ const detener = async (proceso) => {
 };
 
 before(async () => {
+  if (!dockerDisponible) return;
   execFileSync('pnpm', ['--dir', GATEWAY_ROOT, 'run', 'build'], { encoding: 'utf8' });
 
   const cacheGrpc = await puertoLibre();
@@ -212,40 +226,44 @@ before(async () => {
 });
 
 after(async () => {
+  if (!dockerDisponible) return;
   await detener(nginxProceso);
   if (nginxTemporal !== undefined) rmSync(nginxTemporal, { recursive: true, force: true });
   await detener(translatorProceso);
   for (const item of servicios.reverse()) await detener(item.proceso);
 });
 
-test('AC-104/AC-111: /api/viajes/execute se traduce a gRPC y responde igual que el HTTP directo', async () => {
-  const token = await tokenPasajero();
-  const cuerpo = JSON.stringify({ action: 'LIST_MY_TRIPS', params: { page: 1, pageSize: 1 } });
-  const cabecerasGateway = {
-    authorization: `Bearer ${token}`,
-    'content-type': 'application/json',
-    'x-request-id': 'gw-viajes-req',
-  };
-  const porGateway = await fetch(`http://127.0.0.1:${gatewayPort}/api/viajes/execute`, {
-    method: 'POST',
-    headers: cabecerasGateway,
-    body: cuerpo,
-  });
-  const directo = await fetch(`http://127.0.0.1:${viajesPort}/execute`, {
-    method: 'POST',
-    headers: {
+testConDocker(
+  'AC-104/AC-111: /api/viajes/execute se traduce a gRPC y responde igual que el HTTP directo',
+  async () => {
+    const token = await tokenPasajero();
+    const cuerpo = JSON.stringify({ action: 'LIST_MY_TRIPS', params: { page: 1, pageSize: 1 } });
+    const cabecerasGateway = {
       authorization: `Bearer ${token}`,
       'content-type': 'application/json',
-      'x-request-id': 'direct-viajes-req',
-    },
-    body: cuerpo,
-  });
+      'x-request-id': 'gw-viajes-req',
+    };
+    const porGateway = await fetch(`http://127.0.0.1:${gatewayPort}/api/viajes/execute`, {
+      method: 'POST',
+      headers: cabecerasGateway,
+      body: cuerpo,
+    });
+    const directo = await fetch(`http://127.0.0.1:${viajesPort}/execute`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'x-request-id': 'direct-viajes-req',
+      },
+      body: cuerpo,
+    });
 
-  assert.equal(porGateway.status, 200, await porGateway.clone().text());
-  assert.equal(directo.status, 200, await directo.clone().text());
-  assert.deepEqual(await porGateway.json(), await directo.json());
+    assert.equal(porGateway.status, 200, await porGateway.clone().text());
+    assert.equal(directo.status, 200, await directo.clone().text());
+    assert.deepEqual(await porGateway.json(), await directo.json());
 
-  await dormir(250);
-  const viajes = servicios.find((item) => item.servicio === 'api-viajes');
-  assert.match(viajes.traza(), /gw-viajes-req/);
-});
+    await dormir(250);
+    const viajes = servicios.find((item) => item.servicio === 'api-viajes');
+    assert.match(viajes.traza(), /gw-viajes-req/);
+  },
+);

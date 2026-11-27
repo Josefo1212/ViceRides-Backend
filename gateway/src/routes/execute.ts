@@ -2,7 +2,12 @@ import * as grpc from '@grpc/grpc-js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { GatewayClients } from '../grpc/clients.js';
 import type { Logger } from '../lib/logger.js';
-import { problem, problemFromGrpc, problemFromResponse, type ProblemDetails } from '../lib/problem.js';
+import {
+  problem,
+  problemFromGrpc,
+  problemFromResponse,
+  type ProblemDetails,
+} from '../lib/problem.js';
 import { fromStruct, toStruct } from '../lib/struct.js';
 
 export interface ExecuteRoutesOptions {
@@ -10,15 +15,17 @@ export interface ExecuteRoutesOptions {
   readonly logger: Logger;
 }
 
-type ServiceName = 'auth' | 'viajes';
+type ServiceName = 'auth' | 'viajes' | 'delivery';
 
 interface ExecuteBody {
   action?: unknown;
   params?: unknown;
 }
 
+const DESTINOS: readonly ServiceName[] = ['auth', 'viajes', 'delivery'];
+
 const esServicio = (valor: unknown): valor is ServiceName =>
-  typeof valor === 'string' && (valor.toLowerCase() === 'auth' || valor.toLowerCase() === 'viajes');
+  typeof valor === 'string' && DESTINOS.includes(valor.toLowerCase() as ServiceName);
 
 const cabecera = (request: FastifyRequest, nombre: string): string | undefined => {
   const valor = request.headers[nombre];
@@ -38,7 +45,10 @@ const responderFallo = (
     .send(details);
 
 /** Unico endpoint interno del traductor; Nginx decide el servicio destino. */
-export const routes = async (app: FastifyInstance, options: ExecuteRoutesOptions): Promise<void> => {
+export const routes = async (
+  app: FastifyInstance,
+  options: ExecuteRoutesOptions,
+): Promise<void> => {
   app.get('/healthz', async () => ({ status: 'ok' }));
 
   app.post('/execute', async (request, reply) => {
@@ -47,7 +57,12 @@ export const routes = async (app: FastifyInstance, options: ExecuteRoutesOptions
       return responderFallo(
         reply,
         request.id,
-        problem(400, 'BAD_REQUEST', 'X-Gateway-Service debe ser auth o viajes', request.id),
+        problem(
+          400,
+          'BAD_REQUEST',
+          'X-Gateway-Service debe ser auth, viajes o delivery',
+          request.id,
+        ),
       );
     }
     const servicio = destino.toLowerCase() as ServiceName;

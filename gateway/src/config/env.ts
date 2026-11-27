@@ -17,6 +17,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().max(65_535).default(3000),
   AUTH_GRPC_ADDRESS: address('127.0.0.1:50051'),
   VIAJES_GRPC_ADDRESS: address('127.0.0.1:50053'),
+  DELIVERY_GRPC_ADDRESS: address('127.0.0.1:50054'),
   GRPC_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   HTTP_BODY_LIMIT_BYTES: z.coerce.number().int().positive().default(65_536),

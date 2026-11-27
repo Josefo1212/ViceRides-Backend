@@ -18,6 +18,8 @@ const envSchema = z.object({
   SERVICE_NAME: z.string().min(1).default(SERVICE_NAME),
   HOST: z.string().min(1).default('0.0.0.0'),
   PORT: z.coerce.number().int().positive().max(65_535).default(3003),
+  // Servidor gRPC propio: el traductor del gateway habla `DeliveryService.Execute`.
+  GRPC_PORT: z.coerce.number().int().positive().max(65_535).default(50054),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
   // --- Clientes gRPC internos: solo lectura, sin credencial de administrador ---

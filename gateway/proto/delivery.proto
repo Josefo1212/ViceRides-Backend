@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package vicerides.delivery.v1;
+
+import "google/protobuf/struct.proto";
+
+// Contrato gRPC propio de api-delivery (dueño, Art. 4.1). Expone únicamente el
+// RPC `Execute`, con la misma semántica que `POST /execute`: la seguridad y la
+// ejecución siguen en el servicio, ahora compartidas por ambos transportes.
+service DeliveryService {
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+}
+
+// `{ action, params }` tal como lo recibe el HTTP; el descriptor se resuelve en
+// cache-service dentro del servicio (Art. 3.3).
+message ExecuteRequest {
+  string action = 1;
+  google.protobuf.Struct params = 2;
+}
+
+// Envelope que preserva `{ ok: true, data }` y el `problem+json` equivalente.
+// Los importes viajan como cadenas decimales dentro de `data`.
+message ExecuteResponse {
+  bool ok = 1;
+  google.protobuf.Struct data = 2;
+  int32 status = 3;             // 0 cuando ok
+  string code = 4;              // ErrorCode del servicio cuando falla
+  string detail = 5;
+  string instance = 6;          // requestId
+}

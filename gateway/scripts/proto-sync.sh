@@ -17,3 +17,4 @@ sync_one() {
 
 sync_one auth.proto auth-service
 sync_one viajes.proto api-viajes
+sync_one delivery.proto api-delivery

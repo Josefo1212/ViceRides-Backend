@@ -1,5 +1,13 @@
 import { spawn, execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as dormir } from 'node:timers/promises';
@@ -66,10 +74,12 @@ test('AC-110: renderiza, valida y apaga Nginx y el traductor con SIGTERM', async
       PORT: '18090',
       AUTH_UPSTREAM: '127.0.0.1:39101',
       VIAJES_UPSTREAM: '127.0.0.1:39102',
+      DELIVERY_UPSTREAM: '127.0.0.1:39104',
       GATEWAY_UPSTREAM_HOST: '127.0.0.1',
       GATEWAY_UPSTREAM_PORT: '39103',
       AUTH_GRPC_ADDRESS: '127.0.0.1:39111',
       VIAJES_GRPC_ADDRESS: '127.0.0.1:39112',
+      DELIVERY_GRPC_ADDRESS: '127.0.0.1:39114',
       GRPC_TIMEOUT_MS: '5000',
       LOG: log,
       CAPTURE: captura,
@@ -96,6 +106,7 @@ test('AC-110: renderiza, valida y apaga Nginx y el traductor con SIGTERM', async
     assert.match(configuracion, /listen 18090;/);
     assert.match(configuracion, /server 127\.0\.0\.1:39101;/);
     assert.match(configuracion, /server 127\.0\.0\.1:39102;/);
+    assert.match(configuracion, /server 127\.0\.0\.1:39104;/);
     assert.match(configuracion, /server 127\.0\.0\.1:39103;/);
 
     proceso.kill('SIGTERM');

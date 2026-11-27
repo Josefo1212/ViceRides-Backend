@@ -49,6 +49,7 @@ PostgreSQL**: no existe `DATABASE_URL`.
 | `NODE_ENV` | no | `development` | `development`, `test` o `production` |
 | `SERVICE_NAME` | no | `api-delivery` | nombre en logs JSON |
 | `HOST` / `PORT` | no | `0.0.0.0` / `3003` | HTTP directo del microservicio |
+| `GRPC_PORT` | no | `50054` | `DeliveryService.Execute` para el traductor del gateway |
 | `LOG_LEVEL` | no | `info` | nivel de pino |
 | `AUTH_GRPC_ADDRESS` / `AUTH_GRPC_TIMEOUT_MS` | no | `127.0.0.1:50051` / `2000` | JWKS por gRPC |
 | `CACHE_GRPC_ADDRESS` / `CACHE_GRPC_TIMEOUT_MS` | no | `127.0.0.1:50052` / `2000` | resolución RBAC por gRPC |
@@ -124,12 +125,17 @@ cuerpo. Mapa de errores: sin token/`REVOKED` → `401`, `FORBIDDEN`/
 `UNKNOWN_ACTION` → `403`, validación → `400`, caché caído → `503`, error
 interno → `500` sin filtrar detalles.
 
-## Limitaciones del gateway
+## Gateway y RPC `Execute`
 
-El gateway no se modifica en esta spec (Q6): `/api/delivery/execute` sigue
-respondiendo `503`. La URL operativa es directa:
-`http://127.0.0.1:3003/execute`. Tampoco hay WebSocket, auditoría ni
-`Idempotency-Key` en `020` (Q7).
+`proto/delivery.proto` es propiedad de `api-delivery`; el gateway guarda una copia
+byte-idéntica (sincronizada con `pnpm run proto:sync`). Nginx publica
+`POST /api/delivery/execute` y lo envía al traductor, que llama a
+`DeliveryService.Execute` en `:50054`. El handler gRPC delega en el mismo
+`POST /execute` mediante `app.inject()`: JWT, RBAC, validación, BO y serialización
+de decimales son idénticos en ambos transportes. El prefijo `/api/delivery/`
+también proxea al HTTP del servicio (`healthz`/`readyz`). El gateway no valida
+JWT ni RBAC: propaga `authorization`, `x-request-id` e `idempotency-key` en
+metadata. Todavía no hay WebSocket, auditoría ni `Idempotency-Key` propio (Q7).
 
 ## Humo real
 
@@ -151,8 +157,11 @@ Resultado observado:
   {"userId":...,"perfiles":[...],"requestId":...}}`.
 - Sin token → `401 Unauthorized`; con una action inexistente → `403
   Forbidden`.
-- `gateway` no se levantó: su `node_modules` local tiene un shim roto de
-  `esbuild`. `/api/delivery/` sigue fuera de alcance (AC-017).
+- El `node_modules` del gateway tenía symlinks convertidos en archivos `.lnk`
+  de Windows; se reinstaló desde la tienda de pnpm y el traductor arranca.
+- Humo posterior con el traductor real: `POST /execute` con
+  `x-gateway-service: delivery` → `200`, mismo cuerpo que la llamada directa y
+  `x-request-id` propagado. Detalle y reproducción en `bitacora.md`.
 
 Reproducción:
 
@@ -165,6 +174,17 @@ curl -i http://127.0.0.1:3003/healthz
 curl -i http://127.0.0.1:3003/readyz
 curl -i -X POST http://127.0.0.1:3003/execute \
   -H 'content-type: application/json' \
+  -H "authorization: Bearer $TOKEN" \
+  -d '{"action":"GET_DELIVERY_CONTEXT","params":{}}'
+```
+
+Con el traductor en marcha (`pnpm --dir gateway run dev`), la misma acción por
+gRPC detrás de Nginx equivale a:
+
+```bash
+curl -i -X POST http://127.0.0.1:3000/execute \
+  -H 'content-type: application/json' \
+  -H 'x-gateway-service: delivery' \
   -H "authorization: Bearer $TOKEN" \
   -d '{"action":"GET_DELIVERY_CONTEXT","params":{}}'
 ```
@@ -204,8 +224,10 @@ aviso explícito si falta.
   fixtures; nunca se usó `MONGO_URI`, producción ni el DW.
 - [x] Lint, formato y `tsc --noEmit` sin advertencias.
 - [x] *Constitution Check* del plan (§6) confirmado: sin DDL en Neon (solo la
-  DML RBAC autorizada en desarrollo), sin estado RBAC en `api-delivery`, sin
-  `.proto` nuevos; Docker diferido como excepción documentada.
+  DML RBAC autorizada en desarrollo), sin estado RBAC en `api-delivery`. Se añade
+  `delivery.proto` propio (dueño `api-delivery`, copia de solo lectura en el
+  gateway); no se tocan los contratos ajenos. Docker diferido como excepción
+  documentada.
 - [x] *Impacto en DW* del plan (§7) documentado: ninguno en `020`;
   `schema_meta` es metadata técnica y no se extrae; `updatedAt` queda como
   convención de marca de agua para `021+`.
@@ -243,9 +265,10 @@ Para el cierre total faltan:
    montos ya son `Decimal128`; falta únicamente que un rol con `collMod` aplique
    los validadores `$jsonSchema` versionados en `scripts/migrate-decimal128.mjs`
    (el usuario de desarrollo solo pudo ejecutar el backfill).
-3. **Gateway:** no se levantó durante el humo (shim de `esbuild` roto en su
-   `node_modules` local) y `/api/delivery/` sigue fuera de alcance; faltan
-   `delivery.proto`, RPC `Execute`, traductor HTTP→gRPC y la ruta.
+3. **Gateway:** resuelto. `delivery.proto`, RPC `Execute`, traductor HTTP→gRPC y
+   la ruta `/api/delivery/execute` están implementados y verificados con humo
+   real sin Nginx. Queda ejecutar la suite de integración del gateway cuando
+   haya Docker/Nginx disponible (en este entorno el daemon no es accesible).
 4. **Transversales:** auditoría, `Idempotency-Key` para creación de pedidos,
    eventos/outbox, leases de repartidor con expiración/TTL, métricas/trazas,
    Docker y CI. `AuthClient.getUserContext` sigue sin cablear, pero ya no es

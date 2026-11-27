@@ -47,9 +47,15 @@ interface ShutdownDeps {
   readonly app: ServerLike;
   readonly db: Database;
   readonly channels: readonly { close(): void }[];
+  readonly grpc?: { stop(): Promise<void> };
   readonly logger: Logger;
   readonly exit: (code: number) => void;
 }
+
+/** Servidor gRPC opcional: las pruebas de arranque pueden usar un HTTP falso. */
+type AppConGrpc = ServerLike & {
+  grpcServer?: { start(): Promise<number>; stop(): Promise<void> };
+};
 
 /**
  * Apagado ordenado e idempotente: HTTP → canales gRPC → Mongo. El primer
@@ -62,6 +68,7 @@ export const createShutdown = (deps: ShutdownDeps) => {
 
   const doClose = async (): Promise<void> => {
     await deps.app.close();
+    await deps.grpc?.stop();
     for (const channel of deps.channels) channel.close();
     await deps.db.close();
   };
@@ -130,11 +137,14 @@ export const startServer = async (deps: BootstrapDeps): Promise<RunningServer> =
     });
 
     await app.listen({ host: config.HOST, port: config.PORT });
+    const appConGrpc = app as AppConGrpc;
+    await appConGrpc.grpcServer?.start();
     readiness.ready = true;
 
     const shutdown = createShutdown({
       app,
       db,
+      grpc: appConGrpc.grpcServer,
       channels: [deps.auth, deps.cache],
       logger,
       exit:

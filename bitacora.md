@@ -1725,3 +1725,50 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   `api-delivery/README.md` y `db/schema.mongodb.dbml`.
 - **Sigue pendiente:** aplicar los validadores con un usuario `collMod`,
   llevar validadores/índices a código versionado, gateway y transversales.
+
+## 2026-11-26 — Gateway reparado y delivery añadido
+
+- **Causa del fallo previo:** `gateway/node_modules/.pnpm/node_modules` contenía
+  114 archivos ejecutables `.lnk` de Windows en lugar de symlinks (p. ej.
+  `which`, `semver`, `esbuild`). Eso explicaba `ERR_PNPM_CMD_SHIM_READ_MANIFEST`
+  y el `SyntaxError` de `esbuild`. Se movió ese árbol a `/tmp/opencode` y se
+  reinstaló con `pnpm install --offline --frozen-lockfile`; `typecheck`, `build`,
+  `lint` y `format` quedaron en verde. El lockfile versionado se conservó sin
+  reformatar y se añadió `.prettierignore` para excluirlo.
+- **Contrato:** nuevo `api-delivery/proto/delivery.proto` (propiedad de
+  `api-delivery`) con `DeliveryService.Execute` y el mismo envelope de
+  `auth`/`viajes`. Copia byte-idéntica en `gateway/proto/delivery.proto` vía
+  `gateway/scripts/proto-sync.sh`; la prueba de contrato verifica ambas copias.
+- **api-delivery:** `GRPC_PORT=50054`, servidor gRPC propio
+  (`src/grpc/{deliveryProto,struct,handlers,server}.ts`) y adaptador
+  `createHttpExecute`. El RPC **no duplica** el pipeline: reutiliza
+  `POST /execute` con `app.inject()`, por lo que JWT, RBAC, Zod, BO y
+  `serializarDecimales` son los mismos en los dos transportes. Los errores se
+  traducen a `problem+json` en `details` del error gRPC. `startServer` enlaza el
+  puerto después del HTTP y lo cierra antes que Mongo.
+- **Gateway:** `DELIVERY_GRPC_ADDRESS`, tercer `ExecuteClient`, destino
+  `delivery` en `/execute`, upstream `delivery_upstream` y rutas Nginx
+  `= /api/delivery/execute` (traductor) y `/api/delivery/` (HTTP del servicio).
+  Se actualizaron `docker-compose.yml`, `.env.example`, `run-local.sh` y las
+  pruebas que renderizan el template. Ya no hay `503` para delivery.
+- **Prueba primero:** `api-delivery/test/unit/delivery-grpc.test.ts` (3 casos),
+  aserción de `GRPC_PORT` en `env.test.ts`, contrato del proto propio y
+  `gateway/test/delivery-grpc.test.mjs` (3 casos) con un servicio gRPC falso y
+  sin Docker: verifica metadata, decimales como texto, `problem+json` 403 y
+  destino inválido 400. 96/96 unitarias y 13/13 de contrato en `api-delivery`;
+  10/10 de las pruebas del gateway ejecutables sin Docker.
+- **Humo real:** `cache-service`, `auth-service`, `api-delivery` y el traductor
+  del gateway arrancaron en puertos efímeros; con un JWT real firmado con las
+  claves de `auth-service` y perfil `Superusuario`, `POST /execute` con
+  `x-gateway-service: delivery` devolvió `200` y un cuerpo **idéntico** al HTTP
+  directo, con `x-request-id=humo-delivery-gateway`. No se escribió en Mongo ni
+  se tocó producción/DW. Todos los procesos se terminaron con `SIGTERM` y los
+  puertos quedaron libres.
+- **Bloqueo ambiental:** la suite completa del gateway sigue sin poder ejecutar
+  los AC que levantan Nginx: el daemon de Docker responde `permission denied`
+  en `/var/run/docker.sock` y no hay binario `nginx` local. Esos 13 casos se
+  omiten ahora de forma explícita (`docker info` como guarda) para no confundir
+  la ausencia del daemon con un fallo del código: `pnpm test` queda en
+  `12 pass / 13 skipped / 0 fail`. Las aserciones del template y del Compose sí
+  se validan sin Docker; queda ejecutar `nginx -t` donde haya Docker.
+- **Sigue pendiente:** validadores `collMod` en Mongo, transversales y CI.

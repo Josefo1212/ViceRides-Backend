@@ -13,7 +13,7 @@ describe('T-017: cierre documental y DoD con BD en Atlas', () => {
       '## Arranque',
       '## Variables de entorno',
       '## Actions',
-      '## Limitaciones del gateway',
+      '## Gateway y RPC `Execute`',
       '## Humo real',
       '## Estado de la DoD',
     ]) {
@@ -36,6 +36,10 @@ describe('T-017: cierre documental y DoD con BD en Atlas', () => {
       'Decimal128',
       'migrate-decimal128.mjs',
       'VALIDATION_ERROR',
+      'GRPC_PORT',
+      'delivery.proto',
+      'DeliveryService.Execute',
+      'x-gateway-service: delivery',
     ]) {
       expect(doc).toContain(texto);
     }
@@ -71,6 +75,7 @@ describe('T-017: cierre documental y DoD con BD en Atlas', () => {
       'MONGO_DB_NAME',
       'AUTH_GRPC_ADDRESS',
       'CACHE_GRPC_ADDRESS',
+      'GRPC_PORT',
       'MONGODB_TEST_URI',
     ]) {
       expect(env).toContain(variable);

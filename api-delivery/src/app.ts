@@ -5,6 +5,8 @@ import { schemaFor } from './dtos/actions.js';
 import { ErrorNegocio } from './errors/ErrorNegocio.js';
 import { createAuthClient, type AuthClient } from './grpc/AuthClient.js';
 import { createCacheClient, type CacheClient } from './grpc/CacheClient.js';
+import { createHttpExecute } from './grpc/httpExecute.js';
+import { createGrpcServer } from './grpc/server.js';
 import type { Logger } from './lib/logger.js';
 import { problemFromError, type ProblemDetails } from './lib/problem.js';
 import { resolveRequestId } from './lib/requestId.js';
@@ -93,6 +95,18 @@ export const buildApp = (options: AppOptions) => {
       verifyJwt: createVerifyJwt({ jwtVerifier: options.jwtVerifier }),
       authRbac: createAuthRbac({ cache, logger: options.logger }),
       validate: createValidate({ schemaFor }),
+    }),
+  );
+
+  // El RPC reutiliza el pipeline HTTP por `inject`; `startServer` decide cuándo
+  // enlazar el puerto gRPC (después de que HTTP esté listo).
+  app.decorate(
+    'grpcServer',
+    createGrpcServer({
+      host: options.config.HOST,
+      port: options.config.GRPC_PORT,
+      logger: options.logger,
+      execute: createHttpExecute(app),
     }),
   );
 

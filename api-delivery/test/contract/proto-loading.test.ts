@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AUTH_PROTO_PATH, loadAuthProto } from '../../src/grpc/authProto.js';
+import { DELIVERY_PROTO_PATH, loadDeliveryProto } from '../../src/grpc/deliveryProto.js';
 import * as cacheProto from '../../src/grpc/proto.js';
 import { PROTO_PATH, loadCacheProto } from '../../src/grpc/proto.js';
 
@@ -44,5 +45,12 @@ describe('contratos gRPC consumidos (T-003 / FR-005 / AC-012)', () => {
     expect(Object.keys(serviceDefinition)).toContain('GetUserContext');
     const fields = fieldNames(packageDefinition['vicerides.auth.v1.GetJwksResponse']);
     expect(fields).toContain('jwksJson');
+  });
+
+  it('publica delivery.proto y la copia del gateway es byte-idéntica', () => {
+    expect(DELIVERY_PROTO_PATH).toContain('proto/delivery.proto');
+    expect(copied('delivery.proto').equals(owned('delivery.proto', 'gateway'))).toBe(true);
+    const { serviceDefinition } = loadDeliveryProto();
+    expect(Object.keys(serviceDefinition)).toEqual(['Execute']);
   });
 });

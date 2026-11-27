@@ -18,6 +18,16 @@ La Fase 0 cerrada en `000-gateway-docker` dejó a Nginx como único borde HTTP/W
 - `docker-compose.yml` mantiene un solo servicio `gateway` (Nginx); el traductor se ejecuta con `pnpm`. No hay Dockerfiles de microservicios ni imágenes propias nuevas.
 - La estructura de `gateway/` se reconoce como excepción análoga a `cache-service`: tiene `src/`, `proto/`, `config/`, `grpc/`, `lib/`, `routes/`, `services/` y `test/`, pero no `bo/`, `dtos/`, `security/` ni `POST /execute` propio.
 
+## Enmienda (2026-11-26): delivery
+
+Se aplica el mismo patrón a `api-delivery`: `DeliveryService.Execute` es un RPC
+propio del servicio (copia de solo lectura en el gateway), el traductor acepta
+`X-Gateway-Service: delivery` y Nginx publica `/api/delivery/execute` y el
+prefijo `/api/delivery/` hacia el HTTP del servicio. El handler gRPC reutiliza
+`POST /execute` por `app.inject()`, de modo que la validación sigue en una sola
+frontera. La frase del texto original que dejaba `/api/delivery/` en `503` queda
+sustituida por esta enmienda; el resto de la decisión no cambia.
+
 ## Alternativas consideradas
 
 | Alternativa | Por qué no |

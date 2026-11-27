@@ -12,6 +12,7 @@ describe('configuración de api-delivery (T-002 / AC-002 / FR-002)', () => {
     const config = loadConfig(validEnv());
 
     expect(config.PORT).toBe(3003);
+    expect(config.GRPC_PORT).toBe(50054);
     expect(config.MONGO_DB_NAME).toBe('db_delivery');
     expect(config.AUTH_GRPC_ADDRESS).toBe('127.0.0.1:50051');
     expect(config.CACHE_GRPC_ADDRESS).toBe('127.0.0.1:50052');

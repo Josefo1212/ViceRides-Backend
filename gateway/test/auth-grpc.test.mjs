@@ -10,12 +10,24 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
+// Las pruebas que levantan Nginx necesitan el daemon de Docker. Si no está
+// disponible se omiten con aviso en lugar de fallar por ECONNREFUSED.
+const dockerDisponible = (() => {
+  try {
+    execFileSync('docker', ['info'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+const testConDocker = dockerDisponible ? test : test.skip;
+
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const GATEWAY_ROOT = join(REPO_ROOT, 'gateway');
 const TEMPLATE = join(GATEWAY_ROOT, 'nginx.conf.template');
 const NGINX_IMAGE = 'nginx:1.29-alpine';
 const VARIABLES =
-  '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM} ${GATEWAY_UPSTREAM_HOST} ${GATEWAY_UPSTREAM_PORT}';
+  '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM} ${DELIVERY_UPSTREAM} ${GATEWAY_UPSTREAM_HOST} ${GATEWAY_UPSTREAM_PORT}';
 const requireFrom = (servicio) => createRequire(join(REPO_ROOT, servicio, 'package.json'));
 
 const leerEnv = (servicio, nombre) => {
@@ -128,6 +140,7 @@ const iniciarNginx = () => {
       PORT: String(gatewayPort),
       AUTH_UPSTREAM: `127.0.0.1:${authPort}`,
       VIAJES_UPSTREAM: '127.0.0.1:3002',
+      DELIVERY_UPSTREAM: '127.0.0.1:3003',
       GATEWAY_UPSTREAM_HOST: '127.0.0.1',
       GATEWAY_UPSTREAM_PORT: String(translatorPort),
     },
@@ -163,6 +176,7 @@ const detener = async (proceso) => {
 };
 
 before(async () => {
+  if (!dockerDisponible) return;
   execFileSync('pnpm', ['--dir', GATEWAY_ROOT, 'run', 'build'], { encoding: 'utf8' });
 
   const cacheGrpc = await puertoLibre();
@@ -210,41 +224,45 @@ before(async () => {
 });
 
 after(async () => {
+  if (!dockerDisponible) return;
   await detener(nginxProceso);
   if (nginxTemporal !== undefined) rmSync(nginxTemporal, { recursive: true, force: true });
   await detener(translatorProceso);
   for (const item of servicios.reverse()) await detener(item.proceso);
 });
 
-test('AC-103: /api/auth/execute se traduce a gRPC y responde igual que el HTTP directo', async () => {
-  const token = await tokenDePrueba();
-  const cuerpo = JSON.stringify({ action: 'GET_MY_PROFILE', params: {} });
-  const porGateway = await fetch(`http://127.0.0.1:${gatewayPort}/api/auth/execute`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json',
-      'x-request-id': 'gw-auth-req',
-    },
-    body: cuerpo,
-  });
-  const directo = await fetch(`http://127.0.0.1:${authPort}/execute`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json',
-      'x-request-id': 'direct-auth-req',
-    },
-    body: cuerpo,
-  });
+testConDocker(
+  'AC-103: /api/auth/execute se traduce a gRPC y responde igual que el HTTP directo',
+  async () => {
+    const token = await tokenDePrueba();
+    const cuerpo = JSON.stringify({ action: 'GET_MY_PROFILE', params: {} });
+    const porGateway = await fetch(`http://127.0.0.1:${gatewayPort}/api/auth/execute`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'x-request-id': 'gw-auth-req',
+      },
+      body: cuerpo,
+    });
+    const directo = await fetch(`http://127.0.0.1:${authPort}/execute`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'x-request-id': 'direct-auth-req',
+      },
+      body: cuerpo,
+    });
 
-  assert.equal(porGateway.status, 200, await porGateway.clone().text());
-  assert.equal(directo.status, 200, await directo.clone().text());
-  assert.deepEqual(await porGateway.json(), await directo.json());
-  assert.match(porGateway.headers.get('x-request-id') ?? '', /^gw-auth-req$/);
-});
+    assert.equal(porGateway.status, 200, await porGateway.clone().text());
+    assert.equal(directo.status, 200, await directo.clone().text());
+    assert.deepEqual(await porGateway.json(), await directo.json());
+    assert.match(porGateway.headers.get('x-request-id') ?? '', /^gw-auth-req$/);
+  },
+);
 
-test('AC-105: el servicio valida el token y recibe la metadata del gateway', async () => {
+testConDocker('AC-105: el servicio valida el token y recibe la metadata del gateway', async () => {
   const invalida = await fetch(`http://127.0.0.1:${gatewayPort}/api/auth/execute`, {
     method: 'POST',
     headers: { authorization: 'Bearer token-invalido', 'content-type': 'application/json' },

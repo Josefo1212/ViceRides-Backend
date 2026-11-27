@@ -1,0 +1,2 @@
+# El lockfile lo genera pnpm; reformatearlo crea diffs gigantes y no aporta.
+pnpm-lock.yaml

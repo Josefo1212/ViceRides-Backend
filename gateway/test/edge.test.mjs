@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,12 +9,24 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
+// Sin daemon de Docker no se puede levantar Nginx; se omiten, no se confunden
+// con un fallo del traductor o de api-viajes.
+const dockerDisponible = (() => {
+  try {
+    execFileSync('docker', ['info'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+const testConDocker = dockerDisponible ? test : test.skip;
+
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const GATEWAY_ROOT = join(REPO_ROOT, 'gateway');
 const TEMPLATE = join(GATEWAY_ROOT, 'nginx.conf.template');
 const NGINX_IMAGE = 'nginx:1.29-alpine';
 const VARIABLES =
-  '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM} ${GATEWAY_UPSTREAM_HOST} ${GATEWAY_UPSTREAM_PORT}';
+  '${PORT} ${AUTH_UPSTREAM} ${VIAJES_UPSTREAM} ${DELIVERY_UPSTREAM} ${GATEWAY_UPSTREAM_HOST} ${GATEWAY_UPSTREAM_PORT}';
 const puertoLibre = () =>
   new Promise((resolver, rechazar) => {
     const servidor = createServer();
@@ -45,6 +58,8 @@ let nginxProceso;
 let nginxTemporal;
 let translatorProceso;
 let gatewayPort;
+let deliveryFalso;
+let deliveryFalsoPort;
 
 const iniciar = (servicio, variables) => {
   const proceso = spawn(process.execPath, ['dist/index.js'], {
@@ -67,6 +82,7 @@ const detener = async (proceso) => {
 };
 
 before(async () => {
+  if (!dockerDisponible) return;
   execFileSync('pnpm', ['--dir', GATEWAY_ROOT, 'run', 'build'], { encoding: 'utf8' });
 
   const cacheGrpc = await puertoLibre();
@@ -77,6 +93,13 @@ before(async () => {
   const viajesGrpc = await puertoLibre();
   const translatorPort = await puertoLibre();
   gatewayPort = await puertoLibre();
+
+  deliveryFalso = createHttpServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end('{"status":"ok"}');
+  });
+  await new Promise((resolver) => deliveryFalso.listen(0, '127.0.0.1', resolver));
+  deliveryFalsoPort = deliveryFalso.address().port;
 
   iniciar('cache-service', {
     PORT: String(cacheHttp),
@@ -128,6 +151,7 @@ before(async () => {
       PORT: String(gatewayPort),
       AUTH_UPSTREAM: `127.0.0.1:${authPort}`,
       VIAJES_UPSTREAM: `127.0.0.1:${viajesPort}`,
+      DELIVERY_UPSTREAM: `127.0.0.1:${deliveryFalsoPort}`,
       GATEWAY_UPSTREAM_HOST: '127.0.0.1',
       GATEWAY_UPSTREAM_PORT: String(translatorPort),
     },
@@ -157,77 +181,92 @@ before(async () => {
 });
 
 after(async () => {
+  if (!dockerDisponible) return;
   await detener(nginxProceso);
   if (nginxTemporal !== undefined) rmSync(nginxTemporal, { recursive: true, force: true });
   await detener(translatorProceso);
   for (const item of servicios.reverse()) await detener(item.proceso);
-});
-
-test('AC-106: el upgrade WebSocket se reenvía a api-viajes sin pasar por gRPC', async () => {
-  const cabecera = await new Promise((resolver, rechazar) => {
-    const socket = connect(gatewayPort, '127.0.0.1', () => {
-      socket.write(
-        'GET /api/viajes/ws/viajes HTTP/1.1\r\n' +
-          'Host: 127.0.0.1\r\n' +
-          'Connection: Upgrade\r\n' +
-          'Upgrade: websocket\r\n' +
-          'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
-          'Sec-WebSocket-Version: 13\r\n' +
-          'Sec-WebSocket-Protocol: bearer, token-invalido\r\n\r\n',
-      );
-    });
-    let recibido = '';
-    socket.on('data', (trozo) => {
-      recibido += trozo.toString();
-      if (recibido.includes('\r\n\r\n')) {
-        socket.end();
-        resolver(recibido);
-      }
-    });
-    socket.on('error', rechazar);
-    socket.setTimeout(8_000, () => {
-      socket.destroy();
-      rechazar(new Error('timeout esperando el upgrade'));
-    });
-  });
-  assert.match(cabecera, /^HTTP\/1\.1 101/);
-});
-
-test('AC-108: x-request-id seguro se propaga; ausente o inseguro se regenera', async () => {
-  const propagado = await fetch(`http://127.0.0.1:${gatewayPort}/api/auth/healthz`, {
-    headers: { 'x-request-id': 'gw-edge-req.123' },
-  });
-  assert.equal(propagado.status, 200);
-  assert.equal(propagado.headers.get('x-request-id'), 'gw-edge-req.123');
-
-  for (const valor of [undefined, 'id con espacios']) {
-    const respuesta = await fetch(`http://127.0.0.1:${gatewayPort}/api/auth/healthz`, {
-      headers: valor === undefined ? {} : { 'x-request-id': valor },
-    });
-    assert.equal(respuesta.status, 200);
-    const generado = respuesta.headers.get('x-request-id') ?? '';
-    assert.match(generado, /^[A-Za-z0-9._-]+$/);
-    assert.notEqual(generado, valor);
+  if (deliveryFalso !== undefined) {
+    await new Promise((resolver) => deliveryFalso.close(resolver));
   }
 });
 
-test('AC-109: /, /api/delivery/ y /api/cache/ permanecen cerrados; /healthz responde', async () => {
-  const health = await fetch(`http://127.0.0.1:${gatewayPort}/healthz`);
-  assert.equal(health.status, 200);
-  assert.deepEqual(await health.json(), { status: 'ok' });
+testConDocker(
+  'AC-106: el upgrade WebSocket se reenvía a api-viajes sin pasar por gRPC',
+  async () => {
+    const cabecera = await new Promise((resolver, rechazar) => {
+      const socket = connect(gatewayPort, '127.0.0.1', () => {
+        socket.write(
+          'GET /api/viajes/ws/viajes HTTP/1.1\r\n' +
+            'Host: 127.0.0.1\r\n' +
+            'Connection: Upgrade\r\n' +
+            'Upgrade: websocket\r\n' +
+            'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
+            'Sec-WebSocket-Version: 13\r\n' +
+            'Sec-WebSocket-Protocol: bearer, token-invalido\r\n\r\n',
+        );
+      });
+      let recibido = '';
+      socket.on('data', (trozo) => {
+        recibido += trozo.toString();
+        if (recibido.includes('\r\n\r\n')) {
+          socket.end();
+          resolver(recibido);
+        }
+      });
+      socket.on('error', rechazar);
+      socket.setTimeout(8_000, () => {
+        socket.destroy();
+        rechazar(new Error('timeout esperando el upgrade'));
+      });
+    });
+    assert.match(cabecera, /^HTTP\/1\.1 101/);
+  },
+);
 
-  for (const ruta of ['/', '/api/delivery/']) {
-    const respuesta = await fetch(`http://127.0.0.1:${gatewayPort}${ruta}`);
+testConDocker(
+  'AC-108: x-request-id seguro se propaga; ausente o inseguro se regenera',
+  async () => {
+    const propagado = await fetch(`http://127.0.0.1:${gatewayPort}/api/auth/healthz`, {
+      headers: { 'x-request-id': 'gw-edge-req.123' },
+    });
+    assert.equal(propagado.status, 200);
+    assert.equal(propagado.headers.get('x-request-id'), 'gw-edge-req.123');
+
+    for (const valor of [undefined, 'id con espacios']) {
+      const respuesta = await fetch(`http://127.0.0.1:${gatewayPort}/api/auth/healthz`, {
+        headers: valor === undefined ? {} : { 'x-request-id': valor },
+      });
+      assert.equal(respuesta.status, 200);
+      const generado = respuesta.headers.get('x-request-id') ?? '';
+      assert.match(generado, /^[A-Za-z0-9._-]+$/);
+      assert.notEqual(generado, valor);
+    }
+  },
+);
+
+testConDocker(
+  'AC-109: / y /api/cache/ permanecen cerrados; delivery y /healthz responden',
+  async () => {
+    const health = await fetch(`http://127.0.0.1:${gatewayPort}/healthz`);
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { status: 'ok' });
+
+    const respuesta = await fetch(`http://127.0.0.1:${gatewayPort}/`);
     assert.equal(respuesta.status, 503);
     assert.match(respuesta.headers.get('content-type'), /application\/problem\+json/);
     assert.equal((await respuesta.json()).code, 'SERVICE_UNAVAILABLE');
-  }
 
-  const cache = await fetch(`http://127.0.0.1:${gatewayPort}/api/cache/`);
-  assert.equal(cache.status, 404);
-});
+    const cache = await fetch(`http://127.0.0.1:${gatewayPort}/api/cache/`);
+    assert.equal(cache.status, 404);
 
-test('AC-107: exceder el límite responde 429 con Retry-After y problem+json', async () => {
+    // El prefijo delivery ya no está cerrado: apunta al HTTP de api-delivery.
+    const delivery = await fetch(`http://127.0.0.1:${gatewayPort}/api/delivery/healthz`);
+    assert.equal(delivery.status, 200);
+  },
+);
+
+testConDocker('AC-107: exceder el límite responde 429 con Retry-After y problem+json', async () => {
   let excedida;
   for (let intento = 0; intento < 30; intento += 1) {
     const respuesta = await fetch(`http://127.0.0.1:${gatewayPort}/api/auth/healthz`);

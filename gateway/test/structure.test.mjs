@@ -53,7 +53,11 @@ test('AC-102: gateway es un proyecto pnpm independiente con src/', () => {
 });
 
 test('AC-111: los protos declaran Execute y el envelope de error', () => {
-  const contratos = ['auth-service/proto/auth.proto', 'api-viajes/proto/viajes.proto'];
+  const contratos = [
+    'auth-service/proto/auth.proto',
+    'api-viajes/proto/viajes.proto',
+    'api-delivery/proto/delivery.proto',
+  ];
   for (const ruta of contratos) {
     const proto = leer(ruta);
     assert.match(proto, /rpc\s+Execute\s*\(/);
@@ -75,7 +79,11 @@ test('AC-113: Compose mínimo, sin Dockerfiles ni scripts docker:*', () => {
   assert.match(compose, /GATEWAY_UPSTREAM_PORT/);
 
   assert.deepEqual(globSync('**/Dockerfile*', { cwd: REPO_ROOT }), []);
-  assert.ok(!Object.keys(JSON.parse(leer('package.json')).scripts ?? {}).some((s) => s.startsWith('docker:')));
+  assert.ok(
+    !Object.keys(JSON.parse(leer('package.json')).scripts ?? {}).some((s) =>
+      s.startsWith('docker:'),
+    ),
+  );
   assert.doesNotMatch(compose, /cloudflare|certbot|letsencrypt/i);
 });
 
