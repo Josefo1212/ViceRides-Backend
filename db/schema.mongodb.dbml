@@ -4,6 +4,8 @@
 // Versión del contrato: 2 (schema_meta.schemaVersion = 2)
 // Formato DBML documental, no DDL: los validadores `$jsonSchema` y los
 // índices viven en la BD y se crearon en la migración controlada de 2026-11-26.
+// El dinero es BSON `decimal` (Decimal128) y viaja en HTTP como cadena con dos
+// decimales; `number`/`double` quedan prohibidos en importes desde 2026-11-26.
 // Regla de propiedad: MongoDB solo guarda datos de DELIVERY. La identidad,
 // RBAC, geografía, conductores/vehículos, viajes y pagos siguen en Neon.
 // ==========================================================
@@ -75,9 +77,9 @@ Table db_delivery.pedidos {
   distancia_km double
   estado_pedido db_delivery.estado_pedido_enum [not null]
   cancelado_por db_delivery.cancelado_por_enum [note: 'Solo si estado_pedido = CANCELADO']
-  items_embebidos array [not null, note: 'Cada item: sku, nombre, categoria, cantidad, precio_unitario_usd, subtotal_usd (double)']
-  montos_embebidos object [not null, note: 'subtotal_items_usd, tarifa_envio_usd, descuento_usd, monto_total_usd. Hoy double; pendiente migrar a Decimal128']
-  pago_embebido object [not null, note: 'metodo_pago, moneda, tasa_cambio, monto_pagado, referencia, estado_pago, fecha_pago']
+  items_embebidos array [not null, note: 'Cada item: sku, nombre, categoria, cantidad, precio_unitario_usd y subtotal_usd BSON decimal (Decimal128); en HTTP como cadena']
+  montos_embebidos object [not null, note: 'subtotal_items_usd, tarifa_envio_usd, descuento_usd y monto_total_usd: BSON decimal (Decimal128); en HTTP como cadena']
+  pago_embebido object [not null, note: 'metodo_pago, moneda, estado_pago, referencia, fecha_pago; monto_pagado y tasa_cambio BSON decimal (Decimal128)']
   calificaciones_embebidas object [note: 'calificacion_pedido, calificacion_repartidor']
   fechas_embebidas object [note: 'fecha_solicitud, fecha_asignacion, fecha_recogida, fecha_entrega']
   created_at timestamp [not null]
@@ -117,7 +119,7 @@ Table db_delivery.comercios {
   direccion varchar(200)
   calificacion_promedio double
   activo bool [not null, note: 'Baja lógica de delivery']
-  menu_embebido array [note: 'Cada item: sku, nombre, categoria, precio_usd (double), disponible']
+  menu_embebido array [note: 'Cada item: sku, nombre, categoria, disponible y precio_usd BSON decimal (Decimal128)']
   created_at timestamp
   updated_at timestamp [not null]
   schemaVersion int [not null, default: 2]

@@ -1,4 +1,4 @@
-import type { ObjectId } from 'mongodb';
+import type { Decimal128, ObjectId } from 'mongodb';
 
 /** Contrato v2: nombres snake_case igual que en la BD real y en db/schema.mongodb.dbml. */
 
@@ -14,23 +14,23 @@ export interface ItemPedido {
   nombre: string;
   categoria: string;
   cantidad: number;
-  precio_unitario_usd: number;
-  subtotal_usd: number;
+  precio_unitario_usd: Decimal128;
+  subtotal_usd: Decimal128;
 }
 
 export interface MontosPedido {
-  subtotal_items_usd: number;
-  tarifa_envio_usd: number;
-  descuento_usd: number;
-  monto_total_usd: number;
+  subtotal_items_usd: Decimal128;
+  tarifa_envio_usd: Decimal128;
+  descuento_usd: Decimal128;
+  monto_total_usd: Decimal128;
 }
 
 export interface PagoPedido {
   metodo_pago: MetodoPago;
   moneda: Moneda;
-  monto_pagado: number;
+  monto_pagado: Decimal128;
   estado_pago: EstadoPago;
-  tasa_cambio?: number;
+  tasa_cambio?: Decimal128;
   referencia?: string;
 }
 
@@ -64,6 +64,14 @@ export interface PedidoDoc {
   schemaVersion: number;
 }
 
+export interface ItemMenu {
+  sku: string;
+  nombre: string;
+  categoria: string;
+  precio_usd: Decimal128;
+  disponible?: boolean;
+}
+
 export interface ComercioDoc {
   _id?: ObjectId;
   nombre: string;
@@ -73,7 +81,7 @@ export interface ComercioDoc {
   zona: string;
   direccion?: string | null;
   activo: boolean;
-  menu_embebido?: unknown[];
+  menu_embebido?: ItemMenu[];
   created_at?: Date;
   updated_at: Date;
   schemaVersion: number;

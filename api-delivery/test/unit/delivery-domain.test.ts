@@ -1,4 +1,4 @@
-import { ObjectId } from 'mongodb';
+import { Decimal128, ObjectId } from 'mongodb';
 import { describe, expect, it, vi } from 'vitest';
 import { Comercios } from '../../src/bo/Delivery/Comercios.js';
 import { Direcciones } from '../../src/bo/Delivery/Direcciones.js';
@@ -36,19 +36,19 @@ const item = {
   nombre: 'Pizza',
   categoria: 'Comida Rápida',
   cantidad: 2,
-  precio_unitario_usd: 5,
-  subtotal_usd: 10,
+  precio_unitario_usd: '5.00',
+  subtotal_usd: '10.00',
 };
 const montos = {
-  subtotal_items_usd: 10,
-  tarifa_envio_usd: 2,
-  descuento_usd: 0,
-  monto_total_usd: 12,
+  subtotal_items_usd: '10.00',
+  tarifa_envio_usd: '2.00',
+  descuento_usd: '0.00',
+  monto_total_usd: '12.00',
 };
 const pago = {
   metodo_pago: 'PAGO_MOVIL' as const,
   moneda: 'USD' as const,
-  monto_pagado: 12,
+  monto_pagado: '12.00',
   estado_pago: 'APROBADO' as const,
 };
 
@@ -80,13 +80,46 @@ describe('dominio de delivery sobre MongoDB (contrato v2)', () => {
       comercio_id: comercioId,
       nombre_comercio: 'Pizzería Central',
       estado_pedido: 'SOLICITADO',
-      items_embebidos: [item],
-      montos_embebidos: montos,
-      pago_embebido: pago,
       schemaVersion: 2,
     });
+    const guardado = doc as {
+      items_embebidos: { precio_unitario_usd: Decimal128; subtotal_usd: Decimal128 }[];
+      montos_embebidos: Record<string, Decimal128>;
+      pago_embebido: { monto_pagado: Decimal128 };
+    };
+    expect(guardado.items_embebidos[0]?.precio_unitario_usd).toBeInstanceOf(Decimal128);
+    expect(guardado.items_embebidos[0]?.precio_unitario_usd.toString()).toBe('5.00');
+    expect(guardado.items_embebidos[0]?.subtotal_usd.toString()).toBe('10.00');
+    expect(Object.values(guardado.montos_embebidos).map((valor) => valor.toString())).toEqual([
+      '10.00',
+      '2.00',
+      '0.00',
+      '12.00',
+    ]);
+    expect(guardado.pago_embebido.monto_pagado).toBeInstanceOf(Decimal128);
+    expect(guardado.pago_embebido.monto_pagado.toString()).toBe('12.00');
     expect(doc?.created_at).toBeInstanceOf(Date);
     expect(doc?.updated_at).toBeInstanceOf(Date);
+  });
+
+  it('devuelve los importes como cadena en las lecturas del BO', async () => {
+    const pedidos = coleccionFalsa();
+    pedidos.findOne.mockResolvedValue({
+      codigo_pedido: 'PED-1',
+      usuario_email: userContext.email,
+      items_embebidos: [{ sku: 'PZA-1', precio_unitario_usd: new Decimal128('5.00') }],
+      montos_embebidos: { monto_total_usd: new Decimal128('12.00') },
+      pago_embebido: { monto_pagado: new Decimal128('12.00') },
+    });
+    const detalle = await new Pedidos(crearDb({ pedidos }), userContext).obtener({
+      codigo_pedido: 'PED-1',
+    });
+    expect(detalle).toMatchObject({
+      items_embebidos: [{ precio_unitario_usd: '5.00' }],
+      montos_embebidos: { monto_total_usd: '12.00' },
+      pago_embebido: { monto_pagado: '12.00' },
+    });
+    expect(JSON.stringify(detalle)).not.toContain('$numberDecimal');
   });
 
   it('rechaza un pedido duplicado y un comercio inactivo', async () => {
@@ -151,12 +184,19 @@ describe('dominio de delivery sobre MongoDB (contrato v2)', () => {
       entidad_federal: 'Caracas',
       ciudad: 'Caracas',
       zona: 'Centro',
+      menu_embebido: [
+        { sku: 'FC-1', nombre: 'Vitamina C', categoria: 'Suplementos', precio_usd: '6.5' },
+      ],
     });
     expect(resultado.nombre).toBe('Farmacia Central');
-    expect(comercios.insertOne.mock.calls[0]?.[0]).toMatchObject({
-      activo: true,
-      schemaVersion: 2,
-    });
+    const guardado = comercios.insertOne.mock.calls[0]?.[0] as {
+      activo: boolean;
+      schemaVersion: number;
+      menu_embebido: { precio_usd: Decimal128 }[];
+    };
+    expect(guardado).toMatchObject({ activo: true, schemaVersion: 2 });
+    expect(guardado.menu_embebido[0]?.precio_usd).toBeInstanceOf(Decimal128);
+    expect(guardado.menu_embebido[0]?.precio_usd.toString()).toBe('6.50');
   });
 
   it('deriva el estado del repartidor desde su disponibilidad', async () => {

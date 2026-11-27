@@ -1691,3 +1691,37 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   refleja el nuevo encabezado y las marcas.
 - **Sigue pendiente:** validadores/índices de Mongo en código, `Decimal128`,
   gateway y transversales. Sin producción ni DW.
+
+## 2026-11-26 — Decimal128 en `api-delivery`
+
+- **Decisión:** el dinero viaja en HTTP como cadena decimal de hasta dos
+  decimales y se guarda como BSON `decimal` (`Decimal128`), nunca `number`.
+  Se descartó guardar centavos enteros: pierde flexibilidad para tasas y
+  exportaciones. `schemaVersion` se mantiene en `2`: es la misma forma del
+  contrato v2, corregida en su representación monetaria.
+- **Código:** nuevo `src/lib/decimal.ts` con `decimalString` (Zod → `Decimal128`
+  canonizado a dos decimales), `aDecimal128`, normalizadores de item/montos/pago/
+  menú y `serializarDecimales` recursivo. `ItemPedido`, `MontosPedido`,
+  `PagoPedido` e `ItemMenu` usan `Decimal128`; los DTOs y BOs aceptan cadenas y
+  `/execute` serializa la respuesta como cadena (red de seguridad en `routes.ts`).
+- **Backfill:** nuevo `scripts/migrate-decimal128.mjs` (`pnpm run
+  db:migrate:decimal128`), idempotente y con interruptor explícito. Dry-run
+  detectó 2 pedidos y 2 comercios con importes `number`; `--apply` convirtió
+  todos a `Decimal128` (`9.50`, `3.20`, `45.20`, etc.). Segunda ejecución en
+  modo `backfill-only`: 0 cambios. Solo `ViceGo` de desarrollo; nunca
+  producción, DW ni BD de prueba.
+- **Bloqueo parcial:** el usuarioMongo de desarrollo no puede ejecutar `collMod`
+  (`AtlasError 8000: user is not allowed to do action [collMod]`), así que los
+  validadores `$jsonSchema` siguen con `bsonType: object` para los objetos
+  monetarios. La forma destino (`bsonType: 'decimal'` en montos, items, pago y
+  menú) queda versionada en el script y documentada como pendiente de un rol
+  con privilegios; la validación activa de entrada la cubren Zod y los BOs.
+- **Prueba primero:** nuevos `test/unit/decimal.test.ts` y aserciones en DTOs,
+  BOs e integración: `instanceof Decimal128`, `toString()` exacto y ausencia de
+  `$numberDecimal` en JSON. Un importe enviado como número responde `400
+  VALIDATION_ERROR` por gRPC/HTTP real.
+- **Verificación:** 92/92 unitarias, 12/12 de contrato y 12/12 de integración
+  contra `db_delivery_test`; `typecheck` en verde. Documentación actualizada en
+  `api-delivery/README.md` y `db/schema.mongodb.dbml`.
+- **Sigue pendiente:** aplicar los validadores con un usuario `collMod`,
+  llevar validadores/índices a código versionado, gateway y transversales.

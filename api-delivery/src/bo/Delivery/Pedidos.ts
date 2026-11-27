@@ -1,23 +1,24 @@
 import { ObjectId } from 'mongodb';
 import type { Database } from '../../database/Database.js';
 import { DeliveryRepository } from '../../database/DeliveryRepository.js';
-import type {
-  CanceladoPor,
-  EstadoPedido,
-  ItemPedido,
-  MontosPedido,
-  PagoPedido,
-} from '../../domain/documents.js';
+import type { CanceladoPor, EstadoPedido } from '../../domain/documents.js';
 import { ErrorNegocio } from '../../errors/ErrorNegocio.js';
 import type { UserContext } from '../../lib/context.js';
+import type { ItemPedidoEntrada, MontosEntrada, PagoEntrada } from '../../lib/decimal.js';
+import {
+  normalizarItemPedido,
+  normalizarMontos,
+  normalizarPago,
+  serializarDecimales,
+} from '../../lib/decimal.js';
 import { SCHEMA_VERSION } from '../../lib/schemaVersion.js';
 
 interface CrearPedidoParams {
   codigo_pedido: string;
   comercio_nombre: string;
-  items: ItemPedido[];
-  montos: MontosPedido;
-  pago: PagoPedido;
+  items: ItemPedidoEntrada[];
+  montos: MontosEntrada;
+  pago: PagoEntrada;
   entidad_federal?: string;
   ciudad?: string;
   zona_origen?: string;
@@ -75,9 +76,9 @@ export class Pedidos {
       ...(p.zona_destino === undefined ? {} : { zona_destino: p.zona_destino }),
       ...(p.distancia_km === undefined ? {} : { distancia_km: p.distancia_km }),
       estado_pedido: 'SOLICITADO',
-      items_embebidos: p.items,
-      montos_embebidos: p.montos,
-      pago_embebido: p.pago,
+      items_embebidos: p.items.map(normalizarItemPedido),
+      montos_embebidos: normalizarMontos(p.montos),
+      pago_embebido: normalizarPago(p.pago),
       created_at: now,
       updated_at: now,
       schemaVersion: SCHEMA_VERSION,
@@ -92,13 +93,16 @@ export class Pedidos {
     if (pedido.usuario_email !== this.userContext.email) {
       throw ErrorNegocio.forbidden('El pedido pertenece a otro usuario');
     }
-    return pedido as unknown as Record<string, unknown>;
+    return serializarDecimales(pedido) as unknown as Record<string, unknown>;
   }
 
   async listarMios(params: unknown): Promise<Record<string, unknown>[]> {
     const { limite } = (params ?? {}) as { limite?: number };
     const pedidos = await this.repo.listPedidosByUsuario(this.userContext.email, limite);
-    return pedidos as unknown as Record<string, unknown>[];
+    return pedidos.map((pedido) => serializarDecimales(pedido) as unknown) as Record<
+      string,
+      unknown
+    >[];
   }
 
   async listarPorComercio(params: unknown): Promise<Record<string, unknown>[]> {
@@ -107,13 +111,19 @@ export class Pedidos {
       throw ErrorNegocio.badRequest('comercio_id debe ser un ObjectId de 24 hex');
     }
     const pedidos = await this.repo.listPedidosByComercio(new ObjectId(comercio_id), limite);
-    return pedidos as unknown as Record<string, unknown>[];
+    return pedidos.map((pedido) => serializarDecimales(pedido) as unknown) as Record<
+      string,
+      unknown
+    >[];
   }
 
   async listarPorEstado(params: unknown): Promise<Record<string, unknown>[]> {
     const { estado, limite } = params as { estado: EstadoPedido; limite?: number };
     const pedidos = await this.repo.listPedidosByEstado(estado, limite);
-    return pedidos as unknown as Record<string, unknown>[];
+    return pedidos.map((pedido) => serializarDecimales(pedido) as unknown) as Record<
+      string,
+      unknown
+    >[];
   }
 
   async cambiarEstado(params: unknown): Promise<{ codigo_pedido: string; modificado: boolean }> {

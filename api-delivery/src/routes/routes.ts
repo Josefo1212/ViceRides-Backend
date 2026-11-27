@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync, preHandlerHookHandler } from 'fastify';
 import { ErrorNegocio } from '../errors/ErrorNegocio.js';
+import { serializarDecimales } from '../lib/decimal.js';
 import type { Security } from '../security/Security.js';
 
 export interface RoutesDeps {
@@ -37,7 +38,8 @@ export const createRoutes =
           body?.params ?? {},
           userContext,
         );
-        return { ok: true, data };
+        // Red de seguridad: ningún Decimal128 puede filtrarse como JSON BSON.
+        return { ok: true, data: serializarDecimales(data) };
       },
     );
   };

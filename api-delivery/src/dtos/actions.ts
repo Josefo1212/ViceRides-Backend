@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { decimalString } from '../lib/decimal.js';
 
 /**
  * Registro de esquemas Zod por `action` (Art. 3.6).
@@ -19,22 +20,30 @@ const itemPedido = z.strictObject({
   nombre: z.string().min(1),
   categoria: z.string().min(1),
   cantidad: z.number().int().positive(),
-  precio_unitario_usd: z.number().nonnegative(),
-  subtotal_usd: z.number().nonnegative(),
+  precio_unitario_usd: decimalString,
+  subtotal_usd: decimalString,
 });
 const montos = z.strictObject({
-  subtotal_items_usd: z.number().nonnegative(),
-  tarifa_envio_usd: z.number().nonnegative(),
-  descuento_usd: z.number().nonnegative(),
-  monto_total_usd: z.number().nonnegative(),
+  subtotal_items_usd: decimalString,
+  tarifa_envio_usd: decimalString,
+  descuento_usd: decimalString,
+  monto_total_usd: decimalString,
 });
 const pago = z.strictObject({
   metodo_pago: z.enum(['PAGO_MOVIL', 'ZELLE', 'EFECTIVO', 'TARJETA', 'BINANCE_PAY']),
   moneda: z.enum(['USD', 'VES', 'USDT']),
-  monto_pagado: z.number().nonnegative(),
+  monto_pagado: decimalString,
   estado_pago: z.enum(['PENDIENTE', 'APROBADO', 'RECHAZADO']),
-  tasa_cambio: z.number().positive().optional(),
+  tasa_cambio: decimalString.optional(),
   referencia: z.string().optional(),
+});
+
+const itemMenu = z.strictObject({
+  sku: z.string().min(1),
+  nombre: z.string().min(1),
+  categoria: z.string().min(1),
+  precio_usd: decimalString,
+  disponible: z.boolean().optional(),
 });
 
 export const actionSchemas = {
@@ -79,7 +88,7 @@ export const actionSchemas = {
     ciudad: z.string().min(1),
     zona: z.string().min(1),
     direccion: z.string().optional(),
-    menu_embebido: z.array(z.unknown()).optional(),
+    menu_embebido: z.array(itemMenu).optional(),
   }),
   LISTAR_COMERCIOS_ACTIVOS: z.strictObject({ limite }),
   BUSCAR_COMERCIO: z.strictObject({ nombre: z.string().min(1) }),

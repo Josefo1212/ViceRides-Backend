@@ -32,6 +32,9 @@ describe('T-017: cierre documental y DoD con BD en Atlas', () => {
       'actionCount=59',
       'Constitution Check',
       'Impacto en DW',
+      'Decimal128',
+      'migrate-decimal128.mjs',
+      'VALIDATION_ERROR',
     ]) {
       expect(doc).toContain(texto);
     }

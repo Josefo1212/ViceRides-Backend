@@ -5,7 +5,8 @@ inspección y migración controlada del dominio de delivery. El código, las pru
 unitarias, las de contrato y las de integración están en verde. Los AC
 vinculados a MongoDB (AC-003/004/014/015), la DML RBAC (AC-013) y el arnés
 condicionado (AC-016) se dan por superados; el humo HTTP con los servicios
-externos en marcha también se ejecutó. Los detalles quedan al final.
+externos en marcha también se ejecutó. Los importes usan `Decimal128` con
+backfill aplicado en desarrollo. Los detalles quedan al final.
 
 La DML `013_delivery_actions.sql` se aplicó en **Neon de desarrollo** y la caché
 RBAC se recargó por gRPC (`59` actions / `179` permisos, 15 descriptores
@@ -58,6 +59,25 @@ PostgreSQL**: no existe `DATABASE_URL`.
 | `MONGODB_TEST_URI` | no | — | solo integración (Q3): sin ella se omite con aviso; nunca producción ni DW |
 
 La configuración inválida nombra la variable afectada sin imprimir su valor.
+
+## Dinero exacto
+
+Los importes (`precio_unitario_usd`, `subtotal_usd`, `precio_usd`,
+`subtotal_items_usd`, `tarifa_envio_usd`, `descuento_usd`, `monto_total_usd`,
+`monto_pagado` y `tasa_cambio`) viajan en HTTP como **cadenas decimales** con
+hasta dos decimales (`"12.30"`; nunca JSON `number`) y se guardan en MongoDB
+como BSON `decimal` (`Decimal128`). Zod transforma la cadena y los BOs
+normalizan/canonizan a dos decimales antes de escribir; las respuestas de
+`/execute` serializan todo `Decimal128` anidado de vuelta a cadena, sin
+`$numberDecimal`. Un número JSON en cualquier importe responde `400
+VALIDATION_ERROR`.
+
+La migración controlada está en `scripts/migrate-decimal128.mjs`:
+`pnpm run db:migrate:decimal128` informa en modo seco y
+`ALLOW_DECIMAL128_MIGRATION=1 pnpm run db:migrate:decimal128 -- --apply` aplica
+el backfill y los validadores `$jsonSchema`. El usuario de desarrollo carece de
+permiso `collMod`; allí se usa `--apply --backfill-only` y los validadores
+quedan para un rol con privilegios de administrador de colección.
 
 ## Actions
 
@@ -168,8 +188,9 @@ aviso explícito si falta.
   sola action; la instrucción de continuar T-015 amplió la DML a las 15 actions.
 - [x] AC-014: contrato v2 aplicado en los documentos (`schemaVersion`,
   `updated_at`, enums de estado y `email` como clave natural) y versado en
-  `db/schema.mongodb.dbml`. Desviaciones (camelCase y `Decimal128`) registradas
-  en el backlog al final.
+  `db/schema.mongodb.dbml`. Los importes son `Decimal128` (HTTP como cadena),
+  con backfill en `ViceGo` y 92/12/12 pruebas unitarias, de contrato y de
+  integración en verde. La desviación camelCase sigue en el backlog.
 - [x] AC-015: secuencia HTTP → canales gRPC → MongoDB verificada con dobles en
   `index.test.ts`; `client.close()` cubierto en `database.test.ts`.
 - [x] AC-016: `pnpm run test:integration` con arnés condicionado por
@@ -215,9 +236,11 @@ Para el cierre total faltan:
    runner (`db/migrations/` está vacío; `ensureIndexes` solo hace el upsert de
    `schema_meta`). Conviene renombrarlo a `ensureSchemaMeta` para no sugerir que
    crea índices de negocio.
-2. **Tipos de dinero y nombres:** migrar montos de `double` a `Decimal128` y
-   decidir la convención camelCase (`createdAt`/`updatedAt`) frente al
-   `created_at`/`updated_at` real de las colecciones de negocio.
+2. **Nombres de fecha:** decidir la convención camelCase (`createdAt`/`updatedAt`)
+   frente al `created_at`/`updated_at` real de las colecciones de negocio. Los
+   montos ya son `Decimal128`; falta únicamente que un rol con `collMod` aplique
+   los validadores `$jsonSchema` versionados en `scripts/migrate-decimal128.mjs`
+   (el usuario de desarrollo solo pudo ejecutar el backfill).
 3. **Gateway:** no se levantó durante el humo (shim de `esbuild` roto en su
    `node_modules` local) y `/api/delivery/` sigue fuera de alcance; faltan
    `delivery.proto`, RPC `Execute`, traductor HTTP→gRPC y la ruta.

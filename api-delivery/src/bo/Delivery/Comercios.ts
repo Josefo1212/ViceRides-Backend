@@ -2,6 +2,8 @@ import type { Database } from '../../database/Database.js';
 import { DeliveryRepository } from '../../database/DeliveryRepository.js';
 import { ErrorNegocio } from '../../errors/ErrorNegocio.js';
 import type { UserContext } from '../../lib/context.js';
+import type { ItemMenuEntrada } from '../../lib/decimal.js';
+import { normalizarItemMenu, serializarDecimales } from '../../lib/decimal.js';
 import { SCHEMA_VERSION } from '../../lib/schemaVersion.js';
 
 interface CrearComercioParams {
@@ -11,7 +13,7 @@ interface CrearComercioParams {
   ciudad: string;
   zona: string;
   direccion?: string;
-  menu_embebido?: unknown[];
+  menu_embebido?: ItemMenuEntrada[];
 }
 
 interface LimiteParams {
@@ -38,7 +40,9 @@ export class Comercios {
       ciudad: p.ciudad,
       zona: p.zona,
       ...(p.direccion === undefined ? {} : { direccion: p.direccion }),
-      ...(p.menu_embebido === undefined ? {} : { menu_embebido: p.menu_embebido }),
+      ...(p.menu_embebido === undefined
+        ? {}
+        : { menu_embebido: p.menu_embebido.map(normalizarItemMenu) }),
       activo: true,
       updated_at: new Date(),
       schemaVersion: SCHEMA_VERSION,
@@ -49,12 +53,17 @@ export class Comercios {
   async listarActivos(params: unknown): Promise<Record<string, unknown>[]> {
     const { limite } = (params ?? {}) as LimiteParams;
     const comercios = await this.repo.listComerciosActivos(limite);
-    return comercios as unknown as Record<string, unknown>[];
+    return comercios.map((comercio) => serializarDecimales(comercio) as unknown) as Record<
+      string,
+      unknown
+    >[];
   }
 
   async buscarPorNombre(params: unknown): Promise<Record<string, unknown> | null> {
     const { nombre } = params as { nombre: string };
     const comercio = await this.repo.findComercioByNombre(nombre);
-    return comercio === null ? null : (comercio as unknown as Record<string, unknown>);
+    return comercio === null
+      ? null
+      : (serializarDecimales(comercio) as unknown as Record<string, unknown>);
   }
 }

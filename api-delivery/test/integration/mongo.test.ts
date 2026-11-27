@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as grpc from '@grpc/grpc-js';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { Decimal128 } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import type { Config } from '../../src/config/env.js';
@@ -34,19 +35,19 @@ const item = {
   nombre: 'Pizza',
   categoria: 'Comida Rápida',
   cantidad: 2,
-  precio_unitario_usd: 5,
-  subtotal_usd: 10,
+  precio_unitario_usd: '5.00',
+  subtotal_usd: '10.00',
 };
 const montos = {
-  subtotal_items_usd: 10,
-  tarifa_envio_usd: 2,
-  descuento_usd: 0,
-  monto_total_usd: 12,
+  subtotal_items_usd: '10.00',
+  tarifa_envio_usd: '2.00',
+  descuento_usd: '0.00',
+  monto_total_usd: '12.00',
 };
 const pago = {
   metodo_pago: 'PAGO_MOVIL' as const,
   moneda: 'USD' as const,
-  monto_pagado: 12,
+  monto_pagado: '12.00',
   estado_pago: 'APROBADO' as const,
 };
 
@@ -257,10 +258,23 @@ describe.skipIf(!cfg.enabled)('integración MongoDB de delivery (T-016 / AC-016)
       usuario_email: email,
       estado_pedido: 'SOLICITADO',
       schemaVersion: SCHEMA_VERSION,
-      items_embebidos: [item],
-      montos_embebidos: montos,
-      pago_embebido: pago,
     });
+    const guardado = pedido as {
+      items_embebidos: { precio_unitario_usd: Decimal128; subtotal_usd: Decimal128 }[];
+      montos_embebidos: Record<string, Decimal128>;
+      pago_embebido: { monto_pagado: Decimal128 };
+    };
+    expect(guardado.items_embebidos[0]?.precio_unitario_usd).toBeInstanceOf(Decimal128);
+    expect(guardado.items_embebidos[0]?.precio_unitario_usd.toString()).toBe('5.00');
+    expect(guardado.items_embebidos[0]?.subtotal_usd.toString()).toBe('10.00');
+    expect(Object.values(guardado.montos_embebidos).map((valor) => valor.toString())).toEqual([
+      '10.00',
+      '2.00',
+      '0.00',
+      '12.00',
+    ]);
+    expect(guardado.pago_embebido.monto_pagado).toBeInstanceOf(Decimal128);
+    expect(guardado.pago_embebido.monto_pagado.toString()).toBe('12.00');
     expect(pedido?.created_at).toBeInstanceOf(Date);
     expect(pedido?.updated_at).toBeInstanceOf(Date);
 
@@ -316,8 +330,33 @@ describe.skipIf(!cfg.enabled)('integración MongoDB de delivery (T-016 / AC-016)
 
     const obtener = await execute(token, 'OBTENER_PEDIDO', { codigo_pedido: codigoHttp });
     expect(obtener.status).toBe(200);
-    const detalle = (await obtener.json()) as { ok: boolean; data: { usuario_email: string } };
+    const detalle = (await obtener.json()) as {
+      ok: boolean;
+      data: {
+        usuario_email: string;
+        items_embebidos: { precio_unitario_usd: string }[];
+        montos_embebidos: { monto_total_usd: string };
+        pago_embebido: { monto_pagado: string };
+      };
+    };
     expect(detalle).toMatchObject({ ok: true, data: { usuario_email: email } });
+    expect(detalle.data.items_embebidos[0]?.precio_unitario_usd).toBe('5.00');
+    expect(detalle.data.montos_embebidos.monto_total_usd).toBe('12.00');
+    expect(detalle.data.pago_embebido.monto_pagado).toBe('12.00');
+    expect(JSON.stringify(detalle)).not.toContain('$numberDecimal');
+  });
+
+  it('AC-009: /execute rechaza importes enviados como número JSON', async () => {
+    const respuesta = await execute(token, 'CREAR_PEDIDO', {
+      codigo_pedido: `${codigoHttp}-BAD`,
+      comercio_nombre: comercioNombre,
+      items: [item],
+      montos,
+      pago: { ...pago, monto_pagado: 12 },
+    });
+    expect(respuesta.status).toBe(400);
+    const cuerpo = (await respuesta.json()) as { code: string };
+    expect(cuerpo.code).toBe('VALIDATION_ERROR');
   });
 
   it('AC-016: sin token responde 401 y una action desconocida responde 403', async () => {

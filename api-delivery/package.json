@@ -18,6 +18,7 @@
     "format": "prettier --check .",
     "format:fix": "prettier --write .",
     "typecheck": "tsc --noEmit",
+    "db:migrate:decimal128": "node scripts/migrate-decimal128.mjs",
     "proto:sync": "sh scripts/sync-proto.sh"
   },
   "keywords": [],
