@@ -44,9 +44,9 @@ actual:** `bitacora.md`; este archivo es un resumen, no una norma.
   humo manual omitidos). Todo contra Neon de desarrollo; sin producción ni DW.
 - **Mapa de puertos (cada servicio lo define en su `.env`, gitignored):**
   traductor `127.0.0.1:3000`, Nginx `:8080`, auth `:3001` (gRPC `:50051`),
-  viajes `:3002` (gRPC `:50053`), cache `:3004` (gRPC `:50052`) y `:3003`
-  reservado para `api-delivery`. `scripts/check-ports.mjs` falla de inmediato
-  si algún puerto está ocupado antes de `pnpm dev`.
+  viajes `:3002` (gRPC `:50053`), delivery `:3003` (gRPC `:50054`) y cache
+  `:3004` (gRPC `:50052`). `scripts/check-ports.mjs` falla de inmediato si
+  algún puerto está ocupado antes de `pnpm dev`.
 - **Artefactos vigentes en la raíz:** `constitucion.md`, `agent.md`,
   `bitacora.md`, `memory.md`, `db/init.sql`, `db/schema.dbml`,
   `docker-compose.yml`, `gateway/`, `docs/adr/` (ADR-0001…0004), `archify/` y
@@ -59,8 +59,9 @@ actual:** `bitacora.md`; este archivo es un resumen, no una norma.
   hay workspaces ni dependencias locales compartidas (Art. 1.5).
 - **Orquestación:** `docker-compose.yml` solo define el servicio `gateway`
   (Nginx, `network_mode: host`), sin `build:` ni imágenes propias. Los
-  microservicios se ejecutan con `pnpm` (`pnpm dev` levanta cache, auth, viajes
-  y gateway). Dockerfiles, imágenes y scripts `docker:*` siguen diferidos.
+  microservicios se ejecutan con `pnpm` (`pnpm dev` levanta cache, auth, viajes,
+  delivery y gateway; `dev:<servicio>` levanta uno solo). Dockerfiles, imágenes
+  y scripts `docker:*` siguen diferidos.
 - **PostgreSQL (Neon):** una sola base en `public`, sin schemas por servicio,
   sin roles, sin triggers ni funciones almacenadas (ADR-0001). SQL puro en
   `queries.yaml` por subsistema, validado por `loader.ts` con Zod al arrancar.

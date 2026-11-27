@@ -14,6 +14,7 @@ const PROYECTOS = [
   { directorio: 'gateway', nombre: 'gateway (traductor)', defaults: { HOST: '127.0.0.1', PORT: '3000' } },
   { directorio: 'auth-service', nombre: 'auth-service', defaults: { HOST: '0.0.0.0', PORT: '3001', GRPC_PORT: '50051' } },
   { directorio: 'api-viajes', nombre: 'api-viajes', defaults: { HOST: '0.0.0.0', PORT: '3002', GRPC_PORT: '50053' } },
+  { directorio: 'api-delivery', nombre: 'api-delivery', defaults: { HOST: '0.0.0.0', PORT: '3003', GRPC_PORT: '50054' } },
   { directorio: 'cache-service', nombre: 'cache-service', defaults: { HOST: '0.0.0.0', PORT: '3004', GRPC_PORT: '50052' } },
 ];
 

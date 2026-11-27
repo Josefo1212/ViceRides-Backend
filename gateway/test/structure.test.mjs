@@ -37,15 +37,22 @@ test('AC-102: gateway es un proyecto pnpm independiente con src/', () => {
   const raiz = JSON.parse(leer('package.json'));
   assert.equal(raiz.workspaces, undefined);
   assert.ok(!Object.keys(raiz.scripts ?? {}).some((script) => script.startsWith('docker:')));
-  // El orquestador raíz levanta también el traductor del gateway; se admiten
-  // variantes locales en `prefix-colors` sin alterar la estructura del script.
+  // El orquestador raíz levanta los cuatro microservicios y el traductor del
+  // gateway; se admiten variantes locales en `prefix-colors` sin alterar la
+  // estructura del script.
   assert.match(
     raiz.scripts.dev,
-    /^node scripts\/check-ports\.mjs && concurrently --kill-others-on-fail --names "cache,auth,viajes,gateway" --prefix-colors "cyan,magenta,(yellow|red),blue" /,
+    /^node scripts\/check-ports\.mjs && concurrently --kill-others-on-fail --names "cache,auth,viajes,delivery,gateway" --prefix-colors "cyan,magenta,(yellow|red),green,blue" /,
   );
+  assert.match(raiz.scripts.dev, /pnpm --dir api-delivery run dev/);
   assert.match(raiz.scripts.dev, /pnpm --dir gateway run dev/);
+  assert.equal(raiz.scripts['dev:delivery'], 'pnpm --dir api-delivery run dev');
   assert.equal(raiz.scripts['dev:gateway'], 'pnpm --dir gateway run dev');
   assert.doesNotMatch(raiz.scripts.dev, /docker:/);
+
+  const comprobador = leer('scripts/check-ports.mjs');
+  assert.match(comprobador, /directorio: 'api-delivery'/);
+  assert.match(comprobador, /PORT: '3003', GRPC_PORT: '50054'/);
 
   const paquete = JSON.parse(leer('gateway/package.json'));
   assert.equal(paquete.workspaces, undefined);

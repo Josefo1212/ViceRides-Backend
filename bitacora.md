@@ -1772,3 +1772,26 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   `12 pass / 13 skipped / 0 fail`. Las aserciones del template y del Compose sí
   se validan sin Docker; queda ejecutar `nginx -t` donde haya Docker.
 - **Sigue pendiente:** validadores `collMod` en Mongo, transversales y CI.
+
+## 2026-11-27 — Orquestador raíz con api-delivery
+
+- `package.json`: `dev` levanta ahora cache, auth, viajes, delivery y el
+  traductor del gateway (en ese orden, con `delivery` en verde), y se añade
+  `dev:delivery` junto a los scripts individuales existentes. Sin workspaces ni
+  `docker:*`.
+- `scripts/check-ports.mjs`: incluye `api-delivery` con los defaults de su
+  `src/config/env.ts` (`:3003` HTTP y `:50054` gRPC), leídos de su `.env` o
+  `.env.example` como los demás servicios.
+- `gateway/test/structure.test.mjs` verifica el nuevo orden del orquestador y
+  el script `dev:delivery`; `memory.md` refleja el mapa de puertos ya ocupado.
+- **Reparación previa necesaria:** el `node_modules` de la raíz tenía los mismos
+  symlinks convertidos en archivos `.lnk` de Windows que el del gateway
+  (`ERR_PNPM_CMD_SHIM_READ_MANIFEST` en `tree-kill` y `SyntaxError` en `yargs`).
+  Se movió el árbol completo a `/tmp/opencode` y se reinstaló con
+  `pnpm install --offline --frozen-lockfile`; el lockfile versionado quedó intacto.
+- Verificado: `node scripts/check-ports.mjs` sin puertos ocupados, la prueba de
+  estructura del gateway en verde y un humo del `pnpm dev` raíz con los cinco
+  servicios: cache `:3004`, auth `:3001`, viajes `:3002`, delivery `:3003`
+  (gRPC `:50054`) y el traductor `:3000` respondieron `200` en sus rutas de
+  salud. Todos los procesos se terminaron con `SIGTERM` y los puertos quedaron
+  libres. Docker sigue sin tocarse.
