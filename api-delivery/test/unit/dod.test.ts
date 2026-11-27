@@ -28,6 +28,7 @@ describe('T-017: cierre documental y DoD con BD en Atlas', () => {
       'GET_DELIVERY_CONTEXT',
       'Delivery/Contexto/miContexto',
       'MONGODB_TEST_URI',
+      'MONGO_ADMIN_URI',
       'Humo real ejecutado',
       'actionCount=59',
       'Constitution Check',

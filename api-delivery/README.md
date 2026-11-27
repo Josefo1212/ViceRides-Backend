@@ -77,7 +77,9 @@ La migración controlada está en `scripts/migrate-decimal128.mjs`:
 `ALLOW_DECIMAL128_MIGRATION=1 pnpm run db:migrate:decimal128 -- --apply` aplica
 el backfill y los validadores `$jsonSchema`. El usuario de desarrollo carece de
 permiso `collMod`; allí se usa `--apply --backfill-only` y los validadores
-quedan para un rol con privilegios de administrador de colección.
+quedan para un rol con privilegios de administrador de colección. Ese rol se
+puede pasar solo para `collMod` con `MONGO_ADMIN_URI=<uri-admin>` (mismo clúster
+que `MONGO_URI`); la credencial no se guarda en el repo.
 
 ## Actions
 

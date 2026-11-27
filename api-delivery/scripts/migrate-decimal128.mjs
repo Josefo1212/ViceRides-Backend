@@ -9,10 +9,11 @@ import { Decimal128, MongoClient } from 'mongodb';
  *   pnpm run db:migrate:decimal128            # solo informa (dry-run)
  *   ALLOW_DECIMAL128_MIGRATION=1 pnpm run db:migrate:decimal128 -- --apply
  *   ALLOW_DECIMAL128_MIGRATION=1 pnpm run db:migrate:decimal128 -- --apply --backfill-only
+ *   MONGO_ADMIN_URI=<uri-admin> ALLOW_DECIMAL128_MIGRATION=1 pnpm run db:migrate:decimal128 -- --apply
  *
  * `--backfill-only` permite avanzar cuando el usuario de desarrollo no tiene
- * permiso `collMod`; los validadores quedan entonces para un usuario con
- * privilegios de administrador de colección.
+ * permiso `collMod`. Con `MONGO_ADMIN_URI` se usa otro usuario del MISMO cluster
+ * solo para `collMod`, sin mezclarlo con la `MONGO_URI` del servicio.
  *
  * Nunca se conecta a producción: exige el interruptor explícito, rechaza BDs
  * de prueba/reservadas y solo opera sobre la BD configurada en `.env` local.
@@ -21,6 +22,7 @@ import { Decimal128, MongoClient } from 'mongodb';
 config({ path: '.env', quiet: true });
 
 const uri = process.env.MONGO_URI;
+const adminUri = process.env.MONGO_ADMIN_URI ?? uri;
 const dbName = process.env.MONGO_DB_NAME;
 const aplicar = process.argv.includes('--apply');
 const soloBackfill = process.argv.includes('--backfill-only');
@@ -33,6 +35,17 @@ if (['admin', 'config', 'local', 'db_delivery_test'].includes(dbName)) {
 }
 if (aplicar && process.env.ALLOW_DECIMAL128_MIGRATION !== '1') {
   throw new Error('Falta ALLOW_DECIMAL128_MIGRATION=1 para escribir');
+}
+if (adminUri !== uri) {
+  const principal = new URL(uri);
+  const administrador = new URL(adminUri);
+  const dbAdmin = decodeURIComponent(administrador.pathname.slice(1));
+  if (administrador.host !== principal.host) {
+    throw new Error('MONGO_ADMIN_URI debe apuntar al mismo cluster que MONGO_URI');
+  }
+  if (dbAdmin !== '' && dbAdmin !== dbName) {
+    throw new Error('MONGO_ADMIN_URI debe apuntar a la misma BD o no declarar path');
+  }
 }
 
 const DECIMAL = { bsonType: 'decimal' };
@@ -171,7 +184,7 @@ const validadores = {
   },
 };
 
-const cliente = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 });
+const cliente = new MongoClient(adminUri, { serverSelectionTimeoutMS: 5000 });
 await cliente.connect();
 
 try {
