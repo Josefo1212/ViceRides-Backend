@@ -1,5 +1,6 @@
 """Extractor Neon: solo SELECT parametrizados del catálogo (FR-003)."""
 
+import re
 from collections.abc import Callable, Mapping
 
 from etl_worker.errors import ExtraccionError
@@ -39,8 +40,10 @@ class NeonSource:
         else:
             parametros = (watermark, self._id_tipado(entity, consulta, last_id), limit)
 
+        # El catálogo usa $n (convención del proyecto); psycopg exige %s.
+        sql = re.sub(r"\$\d+", "%s", consulta.sql)
         cursor = self._connect()
-        cursor.execute(consulta.sql, parametros)
+        cursor.execute(sql, parametros)
         return cursor.fetchall()
 
     @staticmethod

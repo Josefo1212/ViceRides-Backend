@@ -47,10 +47,7 @@ export interface ExecuteActionResult {
 
 export type ExecuteAction = (request: ExecuteRequestLike) => Promise<ExecuteActionResult>;
 
-type AsyncHook = (
-  request: FastifyRequest,
-  reply: FastifyReply,
-) => Promise<unknown> | unknown;
+type AsyncHook = (request: FastifyRequest, reply: FastifyReply) => Promise<unknown> | unknown;
 
 /**
  * Pipeline único `verifyJwt → authRbac → validate → executeMethod` (Art. 3.3).

@@ -35,11 +35,20 @@ def test_readme_existe_y_documenta_el_modo_dry_run() -> None:
         assert marcador in readme, f"falta {marcador} en README.md"
 
 
-def test_readme_marca_lo_que_esta_pendiente_del_dw() -> None:
+def test_readme_documenta_la_carga_real_y_sus_compuertas() -> None:
     readme = _leer("README.md")
 
-    assert readme.count("[DW-PENDIENTE]") >= 3
-    for marcador in ("AC-012", "AC-013", "carga real", "001_dw_star.sql", "no se aplica"):
+    for marcador in (
+        "--load",
+        "ON CONFLICT",
+        "una sola transacción",
+        "NODE_ENV=production",
+        "DATABASE_URL",
+        "001_dw_star.sql",
+        "db/dw_init.sql",
+        "local efímero",
+        "No se ejecutó ninguna carga contra Neon",
+    ):
         assert marcador in readme, f"falta {marcador} en README.md"
 
 
@@ -63,20 +72,27 @@ def test_bitacora_registra_el_cierre_parcial() -> None:
     bitacora = (RAIZ.parent / "bitacora.md").read_text(encoding="utf-8")
 
     assert "T-012" in bitacora
-    assert "[DW-PENDIENTE]" in bitacora
+    assert "spec 041" in bitacora
+    assert "loader real" in bitacora
+    assert "local efímero" in bitacora
 
 
-def test_produccion_no_conecta_al_dw() -> None:
+def test_solo_el_loader_conecta_y_produccion_esta_bloqueada() -> None:
     archivos = list((RAIZ / "src").rglob("*.py"))
 
-    menciones_dw = [
+    menciones_dw = sorted(
         archivo.name
         for archivo in archivos
         if "DW_DSN" in archivo.read_text(encoding="utf-8")
-    ]
-    assert menciones_dw == ["config.py"]
+    )
+    assert menciones_dw == ["cli.py", "config.py"]
 
-    for archivo in archivos:
-        codigo = archivo.read_text(encoding="utf-8")
-        assert "psycopg.connect" not in codigo
-        assert "001_dw_star" not in codigo
+    conectan = sorted(
+        archivo.name
+        for archivo in archivos
+        if "psycopg.connect" in archivo.read_text(encoding="utf-8")
+    )
+    assert conectan == ["conexiones.py"]
+
+    cli = (RAIZ / "src" / "etl_worker" / "cli.py").read_text(encoding="utf-8")
+    assert "carga real no permitida en producci" in cli

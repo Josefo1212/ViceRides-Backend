@@ -21,13 +21,14 @@ describe('schemaVersion e índices (T-005 / FR-004 / AC-003)', () => {
     expect(SCHEMA_META_ID).toBe('delivery');
   });
 
-  it('no crea índice sobre _id (ya es único) y escribe el documento de versión', async () => {
+  it('crea el índice único de codigo_pedido (no sobre _id) y escribe el documento de versión', async () => {
     const { db, collection, createIndex, updateOne } = fakeDb();
 
     await ensureIndexes(db);
 
+    expect(collection).toHaveBeenCalledWith('pedidos');
     expect(collection).toHaveBeenCalledWith('schema_meta');
-    expect(createIndex).not.toHaveBeenCalled();
+    expect(createIndex).toHaveBeenCalledWith({ codigo_pedido: 1 }, { unique: true });
     expect(updateOne).toHaveBeenCalledWith(
       { _id: SCHEMA_META_ID },
       expect.objectContaining({

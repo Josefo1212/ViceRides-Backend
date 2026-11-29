@@ -14,6 +14,7 @@ _NOMBRES = (
     "ATLAS_URI",
     "ATLAS_DB",
     "DW_DSN",
+    "DATABASE_URL",
     "DW_SCHEMA",
     "CHECKPOINT_PATH",
     "BATCH_SIZE",
@@ -24,8 +25,10 @@ _NOMBRES = (
 class Config(BaseModel):
     """Valores de ejecución del worker.
 
-    En `040` el `dry-run` es obligatorio: no hay DW y ninguna fuente es
-    accesible sin DSNs. Si aparece `DW_DSN`, se aborta sin abrir conexión.
+    `dry_run` sigue siendo el modo por defecto (spec 040). La carga real es
+    opt-in (`--load`) y exige los DSNs de las tres bases; nunca se habilita
+    sola por la presencia de `DW_DSN`. `DATABASE_URL` se acepta como alias
+    legado de `DW_DSN` porque así viene en el `.env` local del worker.
     """
 
     node_env: str = Field(validation_alias="NODE_ENV", pattern="^(development|test|production)$")
@@ -34,7 +37,8 @@ class Config(BaseModel):
     oltp_db: str | None = Field(default=None, validation_alias="OLTP_DB")
     atlas_uri: str | None = Field(default=None, validation_alias="ATLAS_URI")
     atlas_db: str = Field(default="db_delivery", validation_alias="ATLAS_DB")
-    dw_schema: str = Field(default="etl", validation_alias="DW_SCHEMA")
+    dw_dsn: str | None = Field(default=None, validation_alias="DW_DSN")
+    dw_schema: str = Field(default="public", validation_alias="DW_SCHEMA")
     checkpoint_path: str = Field(
         default=".etl/checkpoints.json", validation_alias="CHECKPOINT_PATH"
     )
@@ -47,7 +51,18 @@ class Config(BaseModel):
 
     @property
     def dry_run(self) -> bool:
+        """Compatibilidad: el modo lo decide la CLI, no el entorno."""
         return True
+
+    def __repr__(self) -> str:
+        """Nunca expone cadenas de conexión en logs ni en tracebacks."""
+        campos = ", ".join(
+            f"{nombre}={'***' if nombre.endswith('_dsn') or nombre == 'atlas_uri' else valor!r}"
+            for nombre, valor in self.__dict__.items()
+        )
+        return f"Config({campos})"
+
+    __str__ = __repr__
 
 
 def load_config(environ: Mapping[str, str] | None = None) -> Config:
@@ -69,8 +84,9 @@ def load_config(environ: Mapping[str, str] | None = None) -> Config:
         nombres = sorted({str(error["loc"][0]) for error in exc.errors() if error["loc"]})
         raise ConfigError("configuración inválida: " + ", ".join(nombres)) from None
 
-    if "DW_DSN" in datos:
-        raise ConfigError("carga real no disponible sin DW: DW_DSN")
+    # El alias legado solo se usa si no se definió DW_DSN explícitamente.
+    if config.dw_dsn is None and (url := datos.get("DATABASE_URL")) is not None:
+        config = config.model_copy(update={"dw_dsn": url})
 
     return config
 

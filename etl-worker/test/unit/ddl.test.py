@@ -88,7 +88,11 @@ def test_la_suite_no_ejecuta_el_ddl(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(psycopg, "connect", prohibida)
 
     assert "CREATE TABLE IF NOT EXISTS" in _sql()  # solo lectura del archivo
+    conectan = [
+        archivo.name
+        for archivo in SRC.rglob("*.py")
+        if "psycopg.connect" in archivo.read_text(encoding="utf-8")
+    ]
+    assert conectan == ["conexiones.py"]  # único punto que abre sockets
     for archivo in SRC.rglob("*.py"):
-        texto = archivo.read_text(encoding="utf-8")
-        assert "psycopg.connect" not in texto
-        assert "001_dw_star" not in texto
+        assert "001_dw_star" not in archivo.read_text(encoding="utf-8")

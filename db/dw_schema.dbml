@@ -1,0 +1,324 @@
+// ==========================================================
+// ViceRides — DATA WAREHOUSE (Neon · PostgreSQL 16) · constelación de hechos
+//   fact_operaciones  : una fila por operación (viaje o pedido de delivery)
+//   fact_items_pedido : una fila por línea de pedido (items embebidos de Mongo)
+// Las restricciones CHECK / EXCLUDE y las vistas de BI viven en dw_init.sql
+// ==========================================================
+
+Enum tipo_servicio_enum {
+  VIAJE
+  DELIVERY
+}
+
+Enum tipo_proveedor_enum {
+  CONDUCTOR
+  COMERCIO
+  REPARTIDOR
+  NO_APLICA
+}
+
+Enum estado_operacion_enum {
+  PENDIENTE
+  EN_PROCESO
+  COMPLETADA
+  CANCELADA
+}
+
+Enum estado_pago_enum {
+  PENDIENTE
+  APROBADO
+  RECHAZADO
+}
+
+Enum cancelado_por_enum {
+  CLIENTE
+  TRANSPORTISTA
+  COMERCIO
+  SISTEMA
+}
+
+Enum tipo_pago_enum {
+  DIGITAL
+  EFECTIVO
+  SIN_PAGO
+}
+
+Enum moneda_enum {
+  USD
+  VES
+  USDT
+}
+
+Enum rango_edad_enum {
+  "18-24"
+  "25-34"
+  "35-44"
+  "45-54"
+  "55+"
+  DESCONOCIDO
+}
+
+Enum franja_horaria_enum {
+  MADRUGADA
+  MANANA
+  TARDE
+  NOCHE
+}
+
+Enum tipo_vehiculo_enum {
+  CARRO
+  MOTO
+  CAMIONETA
+}
+
+Enum estado_lote_enum {
+  EN_CURSO
+  OK
+  ERROR
+}
+
+// ----------------------------------------------------------
+// CONTROL DEL ETL
+// ----------------------------------------------------------
+
+Table etl_lote {
+  lote_id bigint [pk, increment]
+  fuente varchar(20) [not null, note: 'POSTGRES | MONGO | TODAS']
+  iniciado_en timestamptz [not null, default: `now()`]
+  finalizado_en timestamptz
+  estado estado_lote_enum [not null, default: 'EN_CURSO']
+  filas_leidas int [not null, default: 0]
+  filas_cargadas int [not null, default: 0]
+  mensaje text
+}
+
+Table etl_marca_agua {
+  fuente varchar(20) [not null]
+  entidad varchar(40) [not null]
+  ultima_marca timestamptz [not null, note: 'Watermark de la carga incremental']
+  ultimo_id varchar(64) [note: 'Desempate del cursor: (ultima_marca, ultimo_id)']
+  actualizado timestamptz [not null, default: `now()`]
+
+  indexes {
+    (fuente, entidad) [pk]
+  }
+}
+
+// ----------------------------------------------------------
+// DIMENSIONES
+// ----------------------------------------------------------
+
+Table dim_tiempo {
+  fecha_key int [pk, note: 'YYYYMMDD. 0 = no aplica']
+  fecha date [not null, unique]
+  anio smallint [not null]
+  trimestre smallint [not null]
+  mes smallint [not null]
+  nombre_mes varchar(12) [not null]
+  semana_iso smallint [not null, note: 'ISO 8601 (extract(week) en PostgreSQL); calendario sembrado 2020-2040']
+  dia_mes smallint [not null]
+  dia_semana smallint [not null, note: '1 = lunes ... 7 = domingo']
+  nombre_dia varchar(12) [not null]
+  es_fin_de_semana boolean [not null]
+  es_feriado boolean [not null, default: false]
+}
+
+Table dim_hora {
+  hora_key smallint [pk, note: '0..23']
+  hora_texto char(5) [not null]
+  franja franja_horaria_enum [not null]
+  es_hora_pico boolean [not null, default: false, note: 'Supuesto editable: 7-9 y 17-19']
+}
+
+Table dim_servicio {
+  servicio_key smallint [pk, increment]
+  tipo_servicio tipo_servicio_enum [not null]
+  categoria varchar(60) [not null, note: 'Viaje: MOTO | ESTANDAR | EJECUTIVO. Delivery: comercios.categoria']
+
+  indexes {
+    (tipo_servicio, categoria) [unique]
+  }
+}
+
+Table dim_estado {
+  estado_key smallint [pk, increment]
+  tipo_servicio tipo_servicio_enum [not null]
+  estado_origen varchar(30) [not null, note: 'Estado tal como lo guarda cada app']
+  estado_homologado estado_operacion_enum [not null, note: 'Estado unificado, se asigna en el ETL']
+  es_final boolean [not null]
+  es_exitoso boolean [not null]
+
+  indexes {
+    (tipo_servicio, estado_origen) [unique]
+  }
+}
+
+Table dim_usuario {
+  usuario_key int [pk, increment, note: 'SCD tipo 1']
+  email varchar(120) [not null, unique, note: 'Llave natural común a Viajes, Delivery y el DW']
+  nombres varchar(80) [not null]
+  apellidos varchar(80) [not null]
+  nombre_completo varchar(161) [not null]
+  rango_edad rango_edad_enum [not null, default: 'DESCONOCIDO']
+  entidad_federal varchar(60)
+  ciudad varchar(60)
+  fecha_registro date
+  es_inferido boolean [not null, default: false, note: 'Email visto en un pedido antes de existir en persona']
+}
+
+Table dim_proveedor {
+  proveedor_key int [pk, increment, note: 'SCD tipo 2: una fila por versión']
+  tipo_proveedor tipo_proveedor_enum [not null]
+  id_origen varchar(64) [not null, note: 'conductor.id | _id (hex) del comercio | email del repartidor']
+  email varchar(120)
+  nombre varchar(160) [not null]
+  entidad_federal varchar(60)
+  ciudad varchar(60)
+  vehiculo_tipo tipo_vehiculo_enum
+  vehiculo_marca varchar(40)
+  vehiculo_modelo varchar(50)
+  vehiculo_anio smallint
+  rubro varchar(60) [note: 'Comercio: comercios.categoria']
+  activo boolean [not null, default: true, note: 'Baja lógica de la fuente (Art. 2.4); entra en hash_atributos']
+  hash_atributos char(64) [not null, note: 'SHA-256 de los atributos, incluido activo']
+  fecha_desde date [not null]
+  fecha_hasta date [not null, default: '9999-12-31']
+  es_actual boolean [not null, default: true]
+
+  Note: 'EXCLUDE (tipo_proveedor, id_origen, daterange) impide versiones solapadas. Índice único parcial: una sola versión actual por proveedor.'
+}
+
+Table dim_ubicacion {
+  ubicacion_key int [pk, increment]
+  clave_norm varchar(240) [not null, unique, note: 'entidad|ciudad|zona en minúsculas y sin acentos; la calcula el ETL']
+  entidad_federal varchar(60) [not null]
+  ciudad varchar(60) [not null]
+  zona varchar(80) [not null]
+  activo boolean [not null, default: true, note: 'zona.activo en Neon; true en filas solo Mongo']
+}
+
+Table dim_metodo_pago {
+  metodo_pago_key smallint [pk, increment, note: '0 = SIN_PAGO']
+  metodo_pago varchar(30) [not null, unique]
+  tipo_pago tipo_pago_enum [not null]
+}
+
+Table dim_producto {
+  producto_key int [pk, increment]
+  comercio_id_origen varchar(64) [not null, note: '_id (hex) del comercio']
+  sku varchar(60) [not null]
+  nombre varchar(160) [not null]
+  categoria varchar(60)
+
+  indexes {
+    (comercio_id_origen, sku) [unique]
+  }
+}
+
+// ----------------------------------------------------------
+// HECHOS
+// ----------------------------------------------------------
+
+Table fact_operaciones {
+  operacion_key bigint [pk, increment]
+
+  servicio_key smallint [not null, ref: > dim_servicio.servicio_key]
+  tipo_servicio tipo_servicio_enum [not null, note: 'VIAJE | DELIVERY; dimensión degenerada estable para la idempotencia']
+  id_origen varchar(64) [not null, note: 'viaje.id | pedidos._id (hex)']
+
+  fecha_solicitud_key int [not null, ref: > dim_tiempo.fecha_key]
+  hora_solicitud_key smallint [not null, ref: > dim_hora.hora_key]
+  fecha_cierre_key int [not null, default: 0, ref: > dim_tiempo.fecha_key, note: 'Fin/entrega o cancelación. 0 si sigue abierta']
+  usuario_key int [not null, ref: > dim_usuario.usuario_key]
+  proveedor_key int [not null, default: 0, ref: > dim_proveedor.proveedor_key, note: 'Viaje: conductor. Delivery: comercio']
+  repartidor_key int [not null, default: 0, ref: > dim_proveedor.proveedor_key, note: 'Delivery: repartidor']
+  ubicacion_origen_key int [not null, default: 0, ref: > dim_ubicacion.ubicacion_key]
+  ubicacion_destino_key int [not null, default: 0, ref: > dim_ubicacion.ubicacion_key]
+  metodo_pago_key smallint [not null, default: 0, ref: > dim_metodo_pago.metodo_pago_key]
+  estado_key smallint [not null, ref: > dim_estado.estado_key]
+
+  cancelado_por cancelado_por_enum [note: 'PASAJERO->CLIENTE, CONDUCTOR->TRANSPORTISTA']
+  estado_pago estado_pago_enum [note: 'NULL si no hubo intentos de pago']
+
+  moneda moneda_enum [not null, note: 'Moneda de la operación; Delivery siempre USD']
+  monto_total numeric(12,2) [not null]
+  tasa_cambio numeric(14,4) [note: 'VES por USD, del pago']
+  monto_usd numeric(12,2) [note: 'Monto normalizado para comparar servicios']
+  tarifa_base numeric(10,2) [note: 'Viajes']
+  subtotal_items numeric(12,2) [note: 'Delivery']
+  costo_envio numeric(10,2) [note: 'Delivery']
+  descuento numeric(10,2) [note: 'Delivery']
+
+  distancia_km numeric(8,2)
+  multiplicador_demanda numeric(4,2) [note: 'Viajes']
+  num_items smallint [note: 'Delivery: unidades']
+  tiempo_asignacion_seg int [note: 'solicitud -> asignación']
+  tiempo_espera_seg int [note: 'solicitud -> inicio (viaje) / recogida (delivery)']
+  duracion_seg int [note: 'inicio -> fin (viaje) / recogida -> entrega (delivery)']
+  calificacion smallint [note: 'Viaje o pedido, 1..5']
+  calificacion_repartidor smallint [note: 'Delivery, 1..5']
+  intentos_pago smallint [not null, default: 0]
+  cantidad smallint [not null, default: 1]
+
+  lote_id bigint [ref: > etl_lote.lote_id]
+  cargado_en timestamptz [not null, default: `now()`]
+  actualizado_en timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tipo_servicio, id_origen) [unique, note: 'Carga idempotente (upsert); servicio_key puede cambiar de categoría']
+    fecha_solicitud_key
+    usuario_key
+    proveedor_key
+    repartidor_key
+    (servicio_key, estado_key)
+    ubicacion_origen_key
+  }
+}
+
+Table fact_items_pedido {
+  item_key bigint [pk, increment]
+  operacion_key bigint [not null, ref: > fact_operaciones.operacion_key, note: 'ON DELETE CASCADE']
+  linea smallint [not null, note: 'Posición dentro de items_embebidos']
+  producto_key int [not null, ref: > dim_producto.producto_key]
+  proveedor_key int [not null, ref: > dim_proveedor.proveedor_key, note: 'Comercio']
+  fecha_solicitud_key int [not null, ref: > dim_tiempo.fecha_key]
+  usuario_key int [not null, ref: > dim_usuario.usuario_key]
+  cantidad int [not null]
+  precio_unitario_usd numeric(10,2) [not null]
+  subtotal_usd numeric(12,2) [not null]
+  lote_id bigint [ref: > etl_lote.lote_id]
+  cargado_en timestamptz [not null, default: `now()`]
+
+  indexes {
+    (operacion_key, linea) [unique]
+    producto_key
+    fecha_solicitud_key
+    proveedor_key
+  }
+}
+
+// ----------------------------------------------------------
+// GRUPOS VISUALES
+// ----------------------------------------------------------
+
+TableGroup Hechos [color: #E74C3C] {
+  fact_operaciones
+  fact_items_pedido
+}
+
+TableGroup Dimensiones [color: #3498DB] {
+  dim_tiempo
+  dim_hora
+  dim_servicio
+  dim_estado
+  dim_usuario
+  dim_proveedor
+  dim_ubicacion
+  dim_metodo_pago
+  dim_producto
+}
+
+TableGroup Control_ETL [color: #95A5A6] {
+  etl_lote
+  etl_marca_agua
+}

@@ -45,22 +45,29 @@ def test_dry_run_no_exige_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert config.dry_run is True
     assert config.service_name == "etl-worker"
-    assert config.dw_schema == "etl"
+    assert config.dw_schema == "public"
     assert config.batch_size == 500
     assert config.checkpoint_path.endswith("checkpoints.json")
 
 
-def test_dw_dsn_en_040_aborta_sin_conectar(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_dw_dsn_se_acepta_sin_imprimir_valor(monkeypatch: pytest.MonkeyPatch) -> None:
     _limpiar(monkeypatch)
     dsn = "postgresql://dw:clave@host-dw/warehouse"
 
-    with pytest.raises(ConfigError) as exc:
-        load_config({"NODE_ENV": "test", "DW_DSN": dsn})
+    config = load_config({"NODE_ENV": "test", "DW_DSN": dsn})
 
-    mensaje = str(exc.value)
-    assert "DW_DSN" in mensaje
-    assert "clave" not in mensaje
-    assert "host-dw" not in mensaje
+    assert config.dw_dsn == dsn
+    assert "clave" not in str(config)
+    assert "host-dw" not in str(config)
+
+
+def test_database_url_es_alias_legado_del_dw(monkeypatch: pytest.MonkeyPatch) -> None:
+    _limpiar(monkeypatch)
+    url = "postgresql://dw:clave@host-dw/warehouse"
+
+    config = load_config({"NODE_ENV": "test", "DATABASE_URL": url})
+
+    assert config.dw_dsn == url
 
 
 def test_batch_size_invalido_se_nombra(monkeypatch: pytest.MonkeyPatch) -> None:

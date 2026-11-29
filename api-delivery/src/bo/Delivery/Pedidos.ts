@@ -39,6 +39,14 @@ interface AsignarParams extends CodigoParams {
   repartidor_email?: string;
 }
 
+interface CalificarParams extends CodigoParams {
+  calificacion_pedido: number;
+  calificacion_repartidor?: number;
+}
+
+const calificacionValida = (valor: number): boolean =>
+  Number.isInteger(valor) && valor >= 1 && valor <= 5;
+
 /** Dueño del pedido. El cliente del pedido siempre es el `email` del JWT. */
 export class Pedidos {
   private readonly repo: DeliveryRepository;
@@ -79,6 +87,7 @@ export class Pedidos {
       items_embebidos: p.items.map(normalizarItemPedido),
       montos_embebidos: normalizarMontos(p.montos),
       pago_embebido: normalizarPago(p.pago),
+      fechas_embebidas: { fecha_solicitud: now },
       created_at: now,
       updated_at: now,
       schemaVersion: SCHEMA_VERSION,
@@ -131,8 +140,13 @@ export class Pedidos {
     if (p.estado === 'CANCELADO' && p.cancelado_por === undefined) {
       throw ErrorNegocio.badRequest('cancelado_por es obligatorio al cancelar');
     }
+    if (p.cancelado_por !== undefined && p.estado !== 'CANCELADO') {
+      throw ErrorNegocio.badRequest('cancelado_por solo aplica al cancelar');
+    }
     const modificados = await this.repo.cambiarEstado(p.codigo_pedido, p.estado, p.cancelado_por);
-    if (modificados === 0) throw ErrorNegocio.badRequest('Pedido no encontrado');
+    if (modificados === 0) {
+      throw ErrorNegocio.badRequest('Pedido no encontrado o transición inválida');
+    }
     return { codigo_pedido: p.codigo_pedido, modificado: true };
   }
 
@@ -142,7 +156,33 @@ export class Pedidos {
     const p = params as AsignarParams;
     const email = p.repartidor_email ?? this.userContext.email;
     const modificados = await this.repo.asignarRepartidor(p.codigo_pedido, email);
-    if (modificados === 0) throw ErrorNegocio.badRequest('Pedido no encontrado');
+    if (modificados === 0) {
+      throw ErrorNegocio.badRequest('Pedido no encontrado o ya asignado');
+    }
+    return { codigo_pedido: p.codigo_pedido, modificado: true };
+  }
+
+  async calificar(params: unknown): Promise<{ codigo_pedido: string; modificado: boolean }> {
+    const p = params as CalificarParams;
+    if (!calificacionValida(p.calificacion_pedido)) {
+      throw ErrorNegocio.badRequest('calificacion_pedido debe estar entre 1 y 5');
+    }
+    if (p.calificacion_repartidor !== undefined && !calificacionValida(p.calificacion_repartidor)) {
+      throw ErrorNegocio.badRequest('calificacion_repartidor debe estar entre 1 y 5');
+    }
+    const pedido = await this.repo.findPedidoByCodigo(p.codigo_pedido);
+    if (pedido === null) throw ErrorNegocio.badRequest('Pedido no encontrado');
+    if (pedido.usuario_email !== this.userContext.email) {
+      throw ErrorNegocio.forbidden('El pedido pertenece a otro usuario');
+    }
+    const modificados = await this.repo.calificarPedido(
+      p.codigo_pedido,
+      p.calificacion_pedido,
+      p.calificacion_repartidor,
+    );
+    if (modificados === 0) {
+      throw ErrorNegocio.badRequest('Solo se puede calificar un pedido completado y una vez');
+    }
     return { codigo_pedido: p.codigo_pedido, modificado: true };
   }
 }

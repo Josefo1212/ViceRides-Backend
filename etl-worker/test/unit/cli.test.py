@@ -2,6 +2,7 @@
 
 import signal
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -50,17 +51,104 @@ def test_instalar_apagado_registra_sigterm(
     assert cerrador.llamadas == 1
 
 
-def test_dw_dsn_aborta_sin_conectar(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_dry_run_ignora_dw_dsn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import psycopg
 
     def prohibida(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("no se debe conectar al DW")
+        raise AssertionError("el dry-run no debe conectar al DW")
 
     monkeypatch.setattr(psycopg, "connect", prohibida)
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NODE_ENV", "test")
     monkeypatch.setenv("DW_DSN", "postgresql://dw:clave@host/warehouse")
 
-    assert main(["--dry-run"]) == 1
+    assert main(["--dry-run"]) == 0
+    assert tmp_path.joinpath("output", "persona.jsonl").exists()
+
+
+def test_load_sin_dsns_falla_sin_conectar(monkeypatch: pytest.MonkeyPatch) -> None:
+    import psycopg
+
+    def prohibida(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("sin DSNs no se debe conectar")
+
+    monkeypatch.setattr(psycopg, "connect", prohibida)
+    for nombre in ("NODE_ENV", "OLTP_DSN", "ATLAS_URI", "DW_DSN", "DATABASE_URL"):
+        monkeypatch.delenv(nombre, raising=False)
+    monkeypatch.setenv("NODE_ENV", "test")
+
+    assert main(["--load"]) == 1
+
+
+def test_load_en_produccion_se_rechaza(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NODE_ENV", "production")
+    monkeypatch.setenv("OLTP_DSN", "postgresql://oltp:clave@host/oltp")
+    monkeypatch.setenv("ATLAS_URI", "mongodb://host:27017")
+    monkeypatch.setenv("DW_DSN", "postgresql://dw:clave@host/dw")
+
+    assert main(["--load"]) == 1
+
+
+def test_load_compone_fuentes_reales_y_cierra_todo(monkeypatch: pytest.MonkeyPatch) -> None:
+    class CursorFalso:
+        def execute(self, sql: str, params: tuple[object, ...]) -> None:
+            del sql, params
+
+        def fetchall(self) -> list[dict[str, object]]:
+            return []
+
+    class ConexionFalsa:
+        def __init__(self) -> None:
+            self.cursor_falso = CursorFalso()
+            self.cerrada = False
+
+        def cursor(self) -> CursorFalso:
+            return self.cursor_falso
+
+        def close(self) -> None:
+            self.cerrada = True
+
+    class BaseFalsa:
+        def get_collection(self, nombre: str) -> object:
+            del nombre
+            return object()
+
+    class MongoFalso:
+        def __init__(self) -> None:
+            self.cerrado = False
+
+        def get_database(self, nombre: str) -> BaseFalsa:
+            del nombre
+            return BaseFalsa()
+
+        def close(self) -> None:
+            self.cerrado = True
+
+    oltp, dw, mongo = ConexionFalsa(), ConexionFalsa(), MongoFalso()
+    capturado: dict[str, object] = {}
+
+    def cargar_falso(config: object, fuentes: object, conexion: object, run_id: str) -> None:
+        del config, conexion
+        capturado["fuentes"] = fuentes
+        capturado["run_id"] = run_id
+
+    monkeypatch.setenv("NODE_ENV", "development")
+    monkeypatch.setenv("OLTP_DSN", "postgresql://oltp:clave@host/oltp")
+    monkeypatch.setenv("ATLAS_URI", "mongodb://host:27017")
+    monkeypatch.setenv("DW_DSN", "postgresql://dw:clave@host/dw")
+    monkeypatch.setattr("etl_worker.cli.conectar_oltp", lambda dsn: oltp)
+    monkeypatch.setattr("etl_worker.cli.conectar_dw", lambda dsn: dw)
+    monkeypatch.setattr("pymongo.MongoClient", lambda *args, **kwargs: mongo)
+    monkeypatch.setattr("etl_worker.cli.cargar", cargar_falso)
+
+    assert main(["--load"]) == 0
+    assert oltp.cerrada and dw.cerrada and mongo.cerrado
+    fuentes = capturado["fuentes"]
+    assert isinstance(fuentes, dict)
+    assert {"persona", "viaje", "pedidos", "comercios", "repartidores"} <= set(fuentes)
+    assert fuentes["persona"]._connect() is oltp.cursor_falso  # type: ignore[attr-defined]
 
 
 def test_config_fail_fast_nombra_variable(monkeypatch: pytest.MonkeyPatch) -> None:

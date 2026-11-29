@@ -16,7 +16,7 @@
   "persona": {
     "description": "Identidad de solo lectura; email se normaliza en el ETL",
     "params": ["watermark", "last_id", "limit"],
-    "sql": "SELECT id, email, nombres, apellidos, ciudad_id, updated_at FROM public.persona WHERE ($1::timestamptz IS NULL OR (updated_at, id) > ($1::timestamptz, $2::uuid)) ORDER BY updated_at, id LIMIT $3",
+    "sql": "SELECT id, email, nombres, apellidos, ciudad_id, fecha_nacimiento, created_at, updated_at FROM public.persona WHERE ($1::timestamptz IS NULL OR (updated_at, id) > ($1::timestamptz, $2::uuid)) ORDER BY updated_at, id LIMIT $3",
     "id_type": "uuid",
     "watermark_column": "updated_at"
   },

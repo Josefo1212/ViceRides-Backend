@@ -79,6 +79,11 @@ export const actionSchemas = {
     codigo_pedido: codigo,
     repartidor_email: email.optional(),
   }),
+  CALIFICAR_PEDIDO: z.strictObject({
+    codigo_pedido: codigo,
+    calificacion_pedido: z.number().int().min(1).max(5),
+    calificacion_repartidor: z.number().int().min(1).max(5).optional(),
+  }),
 
   /** Comercios */
   CREAR_COMERCIO: z.strictObject({

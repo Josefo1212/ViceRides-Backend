@@ -10,8 +10,11 @@ backfill aplicado en desarrollo. Los detalles quedan al final.
 
 La DML `013_delivery_actions.sql` se aplicó en **Neon de desarrollo** y la caché
 RBAC se recargó por gRPC (`59` actions / `179` permisos, 15 descriptores
-`Delivery`). El cambio de esquema en MongoDB y la DML quedan registrados en
-`bitacora.md`. No se conectó a producción ni se cargó el DW.
+`Delivery`). La ampliación `014_delivery_calificar.sql` está preparada para
+llevar el catálogo a `60/181` y aún **no se ha aplicado**: requiere ejecutar la
+DML y recargar `cache-service` antes de exponer `CALIFICAR_PEDIDO`. El cambio de
+esquema en MongoDB y la DML quedan registrados en `bitacora.md`. No se conectó a
+producción ni se cargó el DW.
 
 ## Arranque
 
@@ -93,7 +96,8 @@ que `MONGO_URI`); la credencial no se guarda en el repo.
 | `LISTAR_PEDIDOS_POR_COMERCIO` | `Delivery/Pedidos/listarPorComercio` | Implementada |
 | `LISTAR_PEDIDOS_POR_ESTADO` | `Delivery/Pedidos/listarPorEstado` | Implementada |
 | `CAMBIAR_ESTADO_PEDIDO` | `Delivery/Pedidos/cambiarEstado` | Implementada; exige `cancelado_por` al cancelar |
-| `ASIGNAR_REPARTIDOR` | `Delivery/Pedidos/asignarRepartidor` | Implementada; por defecto el `email` del JWT |
+| `ASIGNAR_REPARTIDOR` | `Delivery/Pedidos/asignarRepartidor` | Implementada; por defecto el `email` del JWT. Escribe `fecha_asignacion` y mantiene `SOLICITADO` |
+| `CALIFICAR_PEDIDO` | `Delivery/Pedidos/calificar` | Implementada; solo el dueño, pedido `COMPLETADO`, una sola vez, notas 1..5 |
 | `CREAR_COMERCIO` | `Delivery/Comercios/crear` | Implementada; baja lógica por `activo` |
 | `LISTAR_COMERCIOS_ACTIVOS` | `Delivery/Comercios/listarActivos` | Implementada |
 | `BUSCAR_COMERCIO` | `Delivery/Comercios/buscarPorNombre` | Implementada |
@@ -115,6 +119,12 @@ real que cada action devuelve `reason=OK` con su descriptor (perfiles sin
 permiso → `FORBIDDEN`; action inexistente → `UNKNOWN_ACTION`). El catálogo pasó
 de `44/122` a `59/179`; la desviación frente al `45/131` original de la spec se
 debe a que la DML cubre las 14 actions de dominio añadidas después de Q1.
+
+Ampliación para el DW: `014_delivery_calificar.sql` añade `CALIFICAR_PEDIDO` para
+`ClienteDelivery` y `Superusuario`, y corrige la descripción de
+`ASIGNAR_REPARTIDOR` (ya no pasa el pedido a `EN_CURSO`). El catálogo objetivo es
+`60/181`. La DML está en el repo pero pendiente de ejecución y de un nuevo
+`ReloadPermissions`; hasta entonces la action respondería `UNKNOWN_ACTION`.
 
 Contrato HTTP propio: `POST /execute` con `{"action":"...","params":{...}}`
 devuelve `{"ok":true,"data":...}` o `application/problem+json` con `status`,
@@ -208,10 +218,13 @@ aviso explícito si falta.
   `reason=OK` y descriptor correcto; sin permiso → `FORBIDDEN`, action inexistente
   → `UNKNOWN_ACTION`. Desviación documentada: la spec preveía `45/131` para una
   sola action; la instrucción de continuar T-015 amplió la DML a las 15 actions.
+- [ ] Ampliación DW de AC-013: `014_delivery_calificar.sql` preparada para
+  `60/181`; pendiente de aplicar en Neon de desarrollo y de recargar
+  `cache-service`. Sin ese paso, `CALIFICAR_PEDIDO` responde `UNKNOWN_ACTION`.
 - [x] AC-014: contrato v2 aplicado en los documentos (`schemaVersion`,
   `updated_at`, enums de estado y `email` como clave natural) y versado en
   `db/schema.mongodb.dbml`. Los importes son `Decimal128` (HTTP como cadena),
-  con backfill en `ViceGo` y 92/12/12 pruebas unitarias, de contrato y de
+  con backfill en `ViceGo` y 98/13/11 pruebas unitarias, de contrato y de
   integración en verde. La desviación camelCase sigue en el backlog.
 - [x] AC-015: secuencia HTTP → canales gRPC → MongoDB verificada con dobles en
   `index.test.ts`; `client.close()` cubierto en `database.test.ts`.
@@ -264,7 +277,9 @@ Para el cierre total faltan:
    frente al `created_at`/`updated_at` real de las colecciones de negocio. Los
    montos ya son `Decimal128`; falta únicamente que un rol con `collMod` aplique
    los validadores `$jsonSchema` versionados en `scripts/migrate-decimal128.mjs`
-   (el usuario de desarrollo solo pudo ejecutar el backfill).
+   (el usuario de desarrollo solo pudo ejecutar el backfill). Se decidió conservar
+   el validador actual: ya admite los campos nuevos y los datos son compatibles;
+   el endurecimiento de `properties` queda para un usuario con `collMod`.
 3. **Gateway:** resuelto. `delivery.proto`, RPC `Execute`, traductor HTTP→gRPC y
    la ruta `/api/delivery/execute` están implementados y verificados con humo
    real sin Nginx. Queda ejecutar la suite de integración del gateway cuando

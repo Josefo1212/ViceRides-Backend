@@ -1,8 +1,11 @@
 """Interfaces de extracción: sin I/O en la lógica de negocio (NFR-004)."""
 
-from typing import Protocol
+from typing import Any, Protocol
 
-type Fila = dict[str, object]
+# Los documentos (BSON y filas psycopg) son dinámicos: cada fuente decide el
+# tipo de cada campo. `object` obligaría a castear cada acceso sin aportar
+# seguridad real, así que la frontera de confianza son las transformaciones.
+type Fila = dict[str, Any]
 
 
 class Cursor(Protocol):

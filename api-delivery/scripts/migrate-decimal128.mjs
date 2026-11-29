@@ -135,8 +135,31 @@ const validadores = {
           estado_pago: { enum: ['PENDIENTE', 'APROBADO', 'RECHAZADO'] },
         },
       },
-      calificaciones_embebidas: { bsonType: ['object', 'null'] },
-      fechas_embebidas: { bsonType: ['object', 'null'] },
+      calificaciones_embebidas: {
+        bsonType: ['object', 'null'],
+        properties: {
+          calificacion_pedido: {
+            bsonType: ['int', 'double', 'long'],
+            minimum: 1,
+            maximum: 5,
+          },
+          calificacion_repartidor: {
+            bsonType: ['int', 'double', 'long'],
+            minimum: 1,
+            maximum: 5,
+          },
+        },
+      },
+      fechas_embebidas: {
+        bsonType: ['object', 'null'],
+        properties: {
+          fecha_solicitud: { bsonType: ['date', 'null'] },
+          fecha_asignacion: { bsonType: ['date', 'null'] },
+          fecha_recogida: { bsonType: ['date', 'null'] },
+          fecha_entrega: { bsonType: ['date', 'null'] },
+          fecha_cancelacion: { bsonType: ['date', 'null'] },
+        },
+      },
       created_at: { bsonType: 'date' },
       updated_at: { bsonType: 'date' },
       schemaVersion: { bsonType: ['int', 'long'] },
@@ -226,6 +249,21 @@ try {
     pedidosActualizados += 1;
   }
 
+  const pendientesFechas = pedidos.find({
+    'fechas_embebidas.fecha_solicitud': { $exists: false },
+    created_at: { $type: 'date' },
+  });
+  let fechasActualizadas = 0;
+  for await (const pedido of pendientesFechas) {
+    if (aplicar) {
+      await pedidos.updateOne(
+        { _id: pedido._id },
+        { $set: { 'fechas_embebidas.fecha_solicitud': pedido.created_at } },
+      );
+    }
+    fechasActualizadas += 1;
+  }
+
   const pendientesComercios = comercios.find({
     'menu_embebido.precio_usd': { $type: 'number' },
   });
@@ -251,6 +289,7 @@ try {
       base: dbName,
       modo: aplicar ? (soloBackfill ? 'backfill-only' : 'apply') : 'dry-run',
       pedidosActualizados,
+      fechasActualizadas,
       comerciosActualizados,
       validadores: aplicar && !soloBackfill ? Object.keys(validadores) : [],
     }),

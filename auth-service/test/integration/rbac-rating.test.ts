@@ -19,8 +19,8 @@ const METODOS = [
 
 const ACTIONS = METODOS.map((entry) => entry.action);
 
-const count = async (db: Database, sql: string): Promise<number> => {
-  const result = await db.query<{ n: number }>(sql);
+const count = async (db: Database, sql: string, params?: unknown[]): Promise<number> => {
+  const result = await db.query<{ n: number }>(sql, params);
   return result.rows[0]!.n;
 };
 
@@ -100,9 +100,21 @@ describe('migración 012_rating_actions (integración)', () => {
     expect(result.rows).toHaveLength(7);
   });
 
-  it('AC-013: con 012 y 013 aplicadas el catálogo queda en 59 actions y 179 permisos', async () => {
-    expect(await count(db, 'SELECT count(*)::int AS n FROM metodo')).toBe(59);
-    expect(await count(db, 'SELECT count(*)::int AS n FROM permiso_metodo')).toBe(179);
+  it('AC-013: las 3 actions de 012 quedan sembradas con 7 permisos', async () => {
+    expect(
+      await count(db, `SELECT count(*)::int AS n FROM metodo m WHERE m.action = ANY($1::text[])`, [
+        [...ACTIONS],
+      ]),
+    ).toBe(3);
+    expect(
+      await count(
+        db,
+        `SELECT count(*)::int AS n
+         FROM permiso_metodo pm JOIN metodo m ON m.id = pm.metodo_id
+         WHERE m.action = ANY($1::text[])`,
+        [[...ACTIONS]],
+      ),
+    ).toBe(7);
   });
 
   it('AC-013: reejecutar la migración no cambia el catálogo (idempotente)', async () => {

@@ -20,11 +20,13 @@ class Coleccion(Protocol):
 
 
 class AtlasSource:
-    """Lee `db_delivery` con orden estable por `(updatedAt, _id)`.
+    """Lee las colecciones de negocio con orden estable por `(updated_at, _id)`.
 
-    No hay ningún método de escritura: la única operación disponible es
-    `find`. Las colecciones de negocio todavía no existen en `040`; una
-    colección ausente se reporta como «sin cambios» devolviendo cero filas.
+    La convención real de las colecciones es `created_at`/`updated_at`
+    (snake_case), documentada en `api-delivery/README.md`; `updatedAt` quedó
+    solo como convención propuesta. No hay ningún método de escritura: la única
+    operación disponible es `find`. Una colección ausente se reporta como
+    «sin cambios» devolviendo cero filas.
     """
 
     def __init__(
@@ -52,18 +54,18 @@ class AtlasSource:
         if watermark is None:
             filtro = {}
         elif last_id is None:
-            filtro = {"updatedAt": {"$gt": watermark}}
+            filtro = {"updated_at": {"$gt": watermark}}
         else:
             filtro = {
                 "$or": [
-                    {"updatedAt": {"$gt": watermark}},
-                    {"updatedAt": watermark, "_id": {"$gt": last_id}},
+                    {"updated_at": {"$gt": watermark}},
+                    {"updated_at": watermark, "_id": {"$gt": last_id}},
                 ]
             }
 
         documentos = coleccion.find(
             filtro,
-            sort=[("updatedAt", 1), ("_id", 1)],
+            sort=[("updated_at", 1), ("_id", 1)],
             limit=limit,
         )
         return [self._normalizar(documento) for documento in documentos]

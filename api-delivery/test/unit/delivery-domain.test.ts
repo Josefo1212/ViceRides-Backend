@@ -165,15 +165,91 @@ describe('dominio de delivery sobre MongoDB (contrato v2)', () => {
     expect(update?.$set.updated_at).toBeInstanceOf(Date);
   });
 
-  it('asigna el repartidor del JWT por defecto y pasa el pedido a EN_CURSO', async () => {
+  it('rechaza cancelado_por en una transición que no es cancelación', async () => {
+    const pedidos = coleccionFalsa();
+    const bo = new Pedidos(crearDb({ pedidos }), userContext);
+    await expect(
+      bo.cambiarEstado({
+        codigo_pedido: 'PED-1',
+        estado: 'EN_CURSO',
+        cancelado_por: 'PASAJERO',
+      }),
+    ).rejects.toThrow('cancelado_por solo aplica al cancelar');
+    expect(pedidos.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('asigna el repartidor del JWT sin cambiar el estado y registra la fecha de asignación', async () => {
     const pedidos = coleccionFalsa();
     await new Pedidos(crearDb({ pedidos }), userContext).asignarRepartidor({
       codigo_pedido: 'PED-1',
     });
-    expect(pedidos.updateOne.mock.calls[0]?.[1].$set).toMatchObject({
-      repartidor_email: 'ana@example.com',
-      estado_pedido: 'EN_CURSO',
+    const llamada = pedidos.updateOne.mock.calls[0];
+    expect(llamada?.[0]).toMatchObject({
+      estado_pedido: 'SOLICITADO',
+      $or: [{ repartidor_email: { $exists: false } }, { repartidor_email: null }],
+      'fechas_embebidas.fecha_asignacion': { $exists: false },
     });
+    expect(llamada?.[1].$set).toMatchObject({
+      repartidor_email: 'ana@example.com',
+      'fechas_embebidas.fecha_asignacion': expect.any(Date),
+    });
+    expect(llamada?.[1].$set).not.toHaveProperty('estado_pedido');
+  });
+
+  it('congela la fecha según la transición y rechaza saltos inválidos', async () => {
+    const pedidos = coleccionFalsa();
+    const bo = new Pedidos(crearDb({ pedidos }), userContext);
+    await bo.cambiarEstado({ codigo_pedido: 'PED-1', estado: 'EN_CURSO' });
+    expect(pedidos.updateOne.mock.calls[0]?.[0]).toMatchObject({
+      estado_pedido: { $in: ['SOLICITADO'] },
+    });
+    expect(pedidos.updateOne.mock.calls[0]?.[1].$set).toMatchObject({
+      estado_pedido: 'EN_CURSO',
+      'fechas_embebidas.fecha_recogida': expect.any(Date),
+    });
+
+    await bo.cambiarEstado({ codigo_pedido: 'PED-1', estado: 'COMPLETADO' });
+    expect(pedidos.updateOne.mock.calls[1]?.[1].$set).toMatchObject({
+      'fechas_embebidas.fecha_entrega': expect.any(Date),
+    });
+
+    pedidos.updateOne.mockResolvedValue({ matchedCount: 0, upsertedCount: 0 });
+    await expect(
+      bo.cambiarEstado({ codigo_pedido: 'PED-2', estado: 'SOLICITADO' }),
+    ).rejects.toThrow('transición inválida');
+  });
+
+  it('califica un pedido completado, solo una vez y solo su dueño', async () => {
+    const pedidos = coleccionFalsa();
+    const bo = new Pedidos(crearDb({ pedidos }), userContext);
+    pedidos.findOne.mockResolvedValue({
+      codigo_pedido: 'PED-1',
+      usuario_email: userContext.email,
+      estado_pedido: 'COMPLETADO',
+    });
+    await bo.calificar({
+      codigo_pedido: 'PED-1',
+      calificacion_pedido: 5,
+      calificacion_repartidor: 4,
+    });
+    expect(pedidos.updateOne.mock.calls[0]?.[1].$set).toMatchObject({
+      'calificaciones_embebidas.calificacion_pedido': 5,
+      'calificaciones_embebidas.calificacion_repartidor': 4,
+    });
+
+    pedidos.updateOne.mockResolvedValue({ matchedCount: 0, upsertedCount: 0 });
+    await expect(bo.calificar({ codigo_pedido: 'PED-1', calificacion_pedido: 3 })).rejects.toThrow(
+      'Solo se puede calificar',
+    );
+
+    pedidos.findOne.mockResolvedValue({
+      codigo_pedido: 'PED-2',
+      usuario_email: 'otro@example.com',
+      estado_pedido: 'COMPLETADO',
+    });
+    await expect(bo.calificar({ codigo_pedido: 'PED-2', calificacion_pedido: 3 })).rejects.toThrow(
+      'otro usuario',
+    );
   });
 
   it('crea comercios propios de delivery con baja lógica activa', async () => {

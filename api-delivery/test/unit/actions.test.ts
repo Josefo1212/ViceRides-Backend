@@ -13,6 +13,7 @@ describe('registro de actions (T-011 / FR-010 / AC-009)', () => {
       'LISTAR_PEDIDOS_POR_ESTADO',
       'CAMBIAR_ESTADO_PEDIDO',
       'ASIGNAR_REPARTIDOR',
+      'CALIFICAR_PEDIDO',
       'CREAR_COMERCIO',
       'LISTAR_COMERCIOS_ACTIVOS',
       'BUSCAR_COMERCIO',

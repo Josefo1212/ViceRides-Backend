@@ -38,7 +38,7 @@ def test_coleccion_ausente_es_sin_cambios() -> None:
 
 def test_lectura_ordenada_y_limit() -> None:
     coleccion = ColeccionFalsa(
-        [{"_id": 1, "updatedAt": "2026-11-25T10:00:00+00:00", "estado": "ACTIVO"}]
+        [{"_id": 1, "updated_at": "2026-11-25T10:00:00+00:00", "estado": "ACTIVO"}]
     )
 
     filas = _fuente(coleccion).fetch("pedido", None, None, 5)
@@ -46,7 +46,7 @@ def test_lectura_ordenada_y_limit() -> None:
     assert len(filas) == 1
     llamada = coleccion.llamadas[0]
     assert llamada["filtro"] == {}
-    assert llamada["sort"] == [("updatedAt", 1), ("_id", 1)]
+    assert llamada["sort"] == [("updated_at", 1), ("_id", 1)]
     assert llamada["limit"] == 5
 
 
@@ -58,9 +58,9 @@ def test_filtro_incremental_por_tupla() -> None:
     filtro = coleccion.llamadas[0]["filtro"]
     assert "$or" in filtro
     ramas: list[Any] = filtro["$or"]  # type: ignore[assignment]
-    assert ramas[0] == {"updatedAt": {"$gt": "2026-11-25T10:00:00+00:00"}}
+    assert ramas[0] == {"updated_at": {"$gt": "2026-11-25T10:00:00+00:00"}}
     assert ramas[1] == {
-        "updatedAt": "2026-11-25T10:00:00+00:00",
+        "updated_at": "2026-11-25T10:00:00+00:00",
         "_id": {"$gt": "id-1"},
     }
 

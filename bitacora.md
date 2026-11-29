@@ -1795,3 +1795,94 @@ Registro cronológico de decisiones, acuerdos de estructura y avances bajo Spec-
   (gRPC `:50054`) y el traductor `:3000` respondieron `200` en sus rutas de
   salud. Todos los procesos se terminaron con `SIGTERM` y los puertos quedaron
   libres. Docker sigue sin tocarse.
+
+## 2026-11-28 — DW real: contrato de delivery y DDL de Neon preparado
+
+- **Decisión del responsable:** el diseño base del DW es el de los cuatro
+  archivos nuevos (`db/dw_init.sql`, `db/dw_schema.dbml`, `db/dw_consultas.sql`,
+  `dw_mapeo.md`); se ignora el star schema provisional de `etl-worker`.
+- **Contrato de Delivery ampliado (sin subir `schemaVersion=2` ni tocar
+  `.proto`):** `PedidoDoc` ya tipa `fechas_embebidas` (solicitud, asignación,
+  recogida, entrega, cancelación) y `calificaciones_embebidas` (1..5). `crear()`
+  congela `fecha_solicitud`; `asignarRepartidor()` escribe `fecha_asignacion` y
+  **ya no pasa el pedido a `EN_CURSO`**; `cambiarEstado()` escribe recogida,
+  entrega o cancelación con guarda de transición
+  (`SOLICITADO→EN_CURSO→COMPLETADO`, cancelación desde `SOLICITADO`/`EN_CURSO`).
+- **Nueva action `CALIFICAR_PEDIDO`:** esquema Zod estricto, BO que exige dueño
+  del JWT y pedido `COMPLETADO`, y escritura atómica una sola vez. El validador
+  `$jsonSchema` acepta notas `int|double|long` y hace backfill de
+  `fecha_solicitud` desde `created_at` con `--apply`.
+- **RBAC:** creada `auth-service/db/migrations/014_delivery_calificar.sql`
+  (solo DML, idempotente) para `ClienteDelivery` y `Superusuario`: catálogo
+  objetivo `60/181` y descripción corregida de `ASIGNAR_REPARTIDOR`. **No se
+  aplicó en Neon ni se recargó `cache-service`**; sin ese paso la action da
+  `UNKNOWN_ACTION`.
+- **DDL del DW ajustado antes del primer `CREATE`:** `tipo_servicio` como
+  dimensión degenerada y `UNIQUE (tipo_servicio, id_origen)`; `id_origen` del
+  pedido = `_id` (hex); `activo` en `dim_ubicacion` y `dim_proveedor` (dentro de
+  `hash_atributos`); `ultimo_id` en `etl_marca_agua`; `week` (ISO 8601 en
+  PostgreSQL) y calendario 2020-2040. `btree_gist` está soportado en Neon
+  (documentación oficial).
+- **Homologación de estados:** el ETL lee los valores persistidos en Neon/Mongo
+  (español), no las proyecciones HTTP en inglés de las specs ni
+  `ESTADO_PAGO_DW`; `cancelado_por` se traduce en el ETL.
+- Verificado sin conexión a BD: `api-delivery` 98 unitarias + 13 de contrato en
+  verde, `auth-service` 117 unitarias en verde, `typecheck` y `eslint` limpios.
+  `dw_init.sql` y `dw_consultas.sql` se aplicaron en un clúster PostgreSQL local
+  efímero (7.672 filas de `dim_tiempo`, semanas ISO 1..53, 6 vistas creadas);
+  las migraciones RBAC `001`–`014` también se aplicaron en otro clúster local y
+  cerraron en `60/181`. No se ejecutó DDL/DML en Neon, no se cargó el DW, no se
+  tocó `.env` ni se hizo push.
+
+### 2026-11-28 (continuación) — migración de Atlas y decisión sobre el validador
+
+- Se conectó al Atlas de desarrollo (`ViceGo`) solo para inspección y para
+  ejecutar `scripts/migrate-decimal128.mjs`. Dry-run: 0 documentos pendientes;
+  el backfill de importes y de `fechas_embebidas.fecha_solicitud` ya estaba
+  aplicado (2 pedidos, importes `Decimal128`, 0 importes `double`).
+- `ALLOW_DECIMAL128_MIGRATION=1 ... --apply` falló con
+  `user is not allowed to do action [collMod] on [ViceGo.pedidos]`. El usuario
+  de `MONGO_URI` tiene solo `readWriteAnyDatabase` (verificado con
+  `connectionStatus`): puede leer/escribir/crear y borrar colecciones, pero no
+  cambiar validadores. No existe ninguna API key de Atlas ni `MONGO_ADMIN_URI`
+  en los `.env` del repo.
+- **Decisión del responsable:** conservar el validador actual. Ya incluye los
+  campos nuevos como objetos opcionales y los documentos son compatibles con el
+  BO; queda pendiente únicamente el endurecimiento de `properties` definido en
+  `scripts/migrate-decimal128.mjs`, que exigirá un usuario con `collMod`.
+- No se modificó `.env`, no se recrearon colecciones, no se conectó a
+  producción y no se cargó el DW.
+
+## 2026-11-29 — RBAC aplicada, reload y loader real del DW (spec 041)
+
+- **RBAC 014 aplicada en Neon de desarrollo** con
+  `pnpm --dir auth-service run db:migrate`; catálogo verificado en `60/181` y
+  `CALIFICAR_PEDIDO=1`. `cache-service` cargó `60/181` y
+  `ReloadPermissions` devolvió
+  `{"ok":true,"actionCount":60,"permissionCount":181}`; luego se detuvo.
+- **Tres detalles menores de `api-delivery` corregidos:** índice único de
+  `codigo_pedido` (ya existía en Atlas con el nombre `codigo_pedido_1`, no se
+  creó uno nuevo), guarda de `cancelado_por` y guarda de reasignación con
+  `repartidor_email` nulo/ausente. Quedaron 99 unitarias + 13 de contrato en
+  verde, con `typecheck`, `eslint` y `prettier` limpios.
+- **Loader real implementado en `etl-worker`:** `conexiones.py` es el único
+  punto que abre sockets; `carga.py` orquesta extracción paginada con cursor
+  compuesto `(updated_at, id)` y solape de 2 días; `load/dw.py` escribe
+  dimensiones, hechos, `etl_lote` y `etl_marca_agua` en **una transacción**.
+  Idempotencia por llaves naturales y `ON CONFLICT`; importes como `Decimal`
+  hacia `numeric`, nunca `float`; proveedores SCD tipo 2 con `hash_atributos`.
+- `dry-run` sigue siendo el modo por defecto. `--load` es opt-in, exige
+  `OLTP_DSN`, `ATLAS_URI` y `DW_DSN` (o `DATABASE_URL` como alias) y se bloquea
+  con `NODE_ENV=production`. `DW_DSN` ya no aborta el arranque. Las credenciales
+  se enmascaran en `repr` de `Config`.
+- Se corrigió el catálogo para el DW real: `persona` ahora trae
+  `fecha_nacimiento`/`created_at`, los marcadores `$n` se traducen a `%s` para
+  `psycopg`, y Atlas filtra por `updated_at` (convención real snake_case), no
+  por `updatedAt`.
+- Verificado: `uv run pytest -q` (incluye 6 pruebas nuevas del loader),
+  `uv run ruff check .` y `uv run mypy --strict src` en verde. El DDL
+  `db/dw_init.sql` se aplicó en un clúster PostgreSQL **local efímero** y dos
+  cargas consecutivas dejaron `2` hechos, `1` línea, `2` lotes `OK` y `9`
+  marcas: sin duplicados. No se ejecutó DML en el DW de Neon; `fact_operaciones`
+  sigue en `0` allí y cualquier carga real queda supeditada a autorización
+  explícita. Sin commit, sin push y sin `.env` versionado.

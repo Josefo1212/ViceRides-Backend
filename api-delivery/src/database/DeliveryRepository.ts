@@ -14,6 +14,21 @@ import type {
 
 const MAX_LISTA = 50;
 
+/** Estado de destino → estados origen permitidos; null = solo creación. */
+const ORIGENES_POR_ESTADO: Record<EstadoPedido, EstadoPedido[] | null> = {
+  SOLICITADO: null,
+  EN_CURSO: ['SOLICITADO'],
+  COMPLETADO: ['EN_CURSO'],
+  CANCELADO: ['SOLICITADO', 'EN_CURSO'],
+};
+
+/** Estado operativo → fecha que debe congelar el cambio (origen del DW). */
+const FECHA_POR_ESTADO: Partial<Record<EstadoPedido, string>> = {
+  EN_CURSO: 'fechas_embebidas.fecha_recogida',
+  COMPLETADO: 'fechas_embebidas.fecha_entrega',
+  CANCELADO: 'fechas_embebidas.fecha_cancelacion',
+};
+
 /**
  * Acceso a las cinco colecciones de delivery. Todo documento escrito lleva
  * `schemaVersion` y `updated_at`; la identidad se referencia por `email`
@@ -71,36 +86,72 @@ export class DeliveryRepository {
       .toArray();
   }
 
+  /** Único punto de escritura de `updated_at`; devuelve documentos encontrados. */
+  private async actualizarPedido(
+    filtro: Record<string, unknown>,
+    campos: Record<string, unknown>,
+  ): Promise<number> {
+    const result = await this.pedidos().updateOne(
+      filtro as never,
+      { $set: { ...campos, updated_at: new Date() } } as never,
+    );
+    return result.matchedCount;
+  }
+
   async cambiarEstado(
     codigo: string,
     estado: EstadoPedido,
     canceladoPor?: CanceladoPor,
   ): Promise<number> {
-    const result = await this.pedidos().updateOne(
-      { codigo_pedido: codigo },
+    const campoFecha = FECHA_POR_ESTADO[estado];
+    const origenes = ORIGENES_POR_ESTADO[estado];
+    if (origenes === null) return 0;
+    return this.actualizarPedido(
       {
-        $set: {
-          estado_pedido: estado,
-          ...(canceladoPor === undefined ? {} : { cancelado_por: canceladoPor }),
-          updated_at: new Date(),
-        },
+        codigo_pedido: codigo,
+        estado_pedido: { $in: origenes },
+      },
+      {
+        estado_pedido: estado,
+        ...(canceladoPor === undefined ? {} : { cancelado_por: canceladoPor }),
+        ...(campoFecha === undefined ? {} : { [campoFecha]: new Date() }),
       },
     );
-    return result.matchedCount;
   }
 
   async asignarRepartidor(codigo: string, repartidorEmail: string): Promise<number> {
-    const result = await this.pedidos().updateOne(
-      { codigo_pedido: codigo },
+    return this.actualizarPedido(
       {
-        $set: {
-          repartidor_email: repartidorEmail,
-          estado_pedido: 'EN_CURSO',
-          updated_at: new Date(),
-        },
+        codigo_pedido: codigo,
+        estado_pedido: 'SOLICITADO',
+        $or: [{ repartidor_email: { $exists: false } }, { repartidor_email: null }],
+        'fechas_embebidas.fecha_asignacion': { $exists: false },
+      },
+      {
+        repartidor_email: repartidorEmail,
+        'fechas_embebidas.fecha_asignacion': new Date(),
       },
     );
-    return result.matchedCount;
+  }
+
+  async calificarPedido(
+    codigo: string,
+    calificacionPedido: number,
+    calificacionRepartidor?: number,
+  ): Promise<number> {
+    return this.actualizarPedido(
+      {
+        codigo_pedido: codigo,
+        estado_pedido: 'COMPLETADO',
+        'calificaciones_embebidas.calificacion_pedido': { $exists: false },
+      },
+      {
+        'calificaciones_embebidas.calificacion_pedido': calificacionPedido,
+        ...(calificacionRepartidor === undefined
+          ? {}
+          : { 'calificaciones_embebidas.calificacion_repartidor': calificacionRepartidor }),
+      },
+    );
   }
 
   async insertComercio(doc: ComercioDoc): Promise<ObjectId> {

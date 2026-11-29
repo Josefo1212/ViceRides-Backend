@@ -34,6 +34,21 @@ export interface PagoPedido {
   referencia?: string;
 }
 
+/** Trazabilidad temporal del pedido; la escribe el BO, nunca el cliente. */
+export interface FechasEmbebidas {
+  fecha_solicitud?: Date;
+  fecha_asignacion?: Date;
+  fecha_recogida?: Date;
+  fecha_entrega?: Date;
+  fecha_cancelacion?: Date;
+}
+
+/** Calificaciones del pedido y del repartidor (1..5). */
+export interface CalificacionesEmbebidas {
+  calificacion_pedido?: number;
+  calificacion_repartidor?: number;
+}
+
 export interface DireccionEntrega {
   etiqueta: string;
   zona: string;
@@ -59,6 +74,8 @@ export interface PedidoDoc {
   items_embebidos: ItemPedido[];
   montos_embebidos: MontosPedido;
   pago_embebido: PagoPedido;
+  fechas_embebidas?: FechasEmbebidas;
+  calificaciones_embebidas?: CalificacionesEmbebidas;
   created_at: Date;
   updated_at: Date;
   schemaVersion: number;
