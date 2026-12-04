@@ -21,7 +21,7 @@ ListarZonas:
     SELECT z.id, z.nombre, z.ciudad_id,
            c.nombre AS ciudad,
            ef.id AS entidad_federal_id, ef.nombre AS entidad_federal,
-           z.activo, z.created_at, z.updated_at
+           z.lat, z.lng, z.activo, z.created_at, z.updated_at
     FROM zona z
     JOIN ciudad c           ON c.id = z.ciudad_id
     JOIN entidad_federal ef ON ef.id = c.entidad_federal_id
@@ -46,7 +46,7 @@ ObtenerZonaPorId:
     SELECT z.id, z.nombre, z.ciudad_id,
            c.nombre AS ciudad,
            ef.id AS entidad_federal_id, ef.nombre AS entidad_federal,
-           z.activo, z.created_at, z.updated_at
+           z.lat, z.lng, z.activo, z.created_at, z.updated_at
     FROM zona z
     JOIN ciudad c           ON c.id = z.ciudad_id
     JOIN entidad_federal ef ON ef.id = c.entidad_federal_id
@@ -128,17 +128,27 @@ InsertarViaje:
       tarifaBase,
       multiplicadorDemanda,
       montoTotal,
+      origenLat,
+      origenLng,
+      origenDireccion,
+      destinoLat,
+      destinoLng,
+      destinoDireccion,
     ]
   sql: >-
     INSERT INTO viaje (
       pasajero_usuario_id, origen_zona_id, destino_zona_id,
       categoria_viaje, moneda, distancia_km,
-      tarifa_base, multiplicador_demanda, monto_total
+      tarifa_base, multiplicador_demanda, monto_total,
+      origen_lat, origen_lng, origen_direccion,
+      destino_lat, destino_lng, destino_direccion
     )
     VALUES (
       $1, $2, $3,
       $4::categoria_viaje_enum, $5::moneda_enum, $6::numeric,
-      $7::numeric, $8::numeric, $9::numeric
+      $7::numeric, $8::numeric, $9::numeric,
+      $10::numeric, $11::numeric, $12::varchar,
+      $13::numeric, $14::numeric, $15::varchar
     )
     RETURNING id, fecha_solicitud
 
@@ -148,7 +158,9 @@ ObtenerViajePorId:
   sql: >-
     SELECT v.id, v.pasajero_usuario_id, v.conductor_id,
            v.origen_zona_id, zo.nombre AS origen_zona,
+           v.origen_lat, v.origen_lng, v.origen_direccion,
            v.destino_zona_id, zd.nombre AS destino_zona,
+           v.destino_lat, v.destino_lng, v.destino_direccion,
            v.categoria_viaje, v.moneda, v.distancia_km,
            v.tarifa_base, v.multiplicador_demanda, v.monto_total,
            v.estado, v.cancelado_por, v.calificacion_viaje,
@@ -167,7 +179,9 @@ ListarViajesPasajero:
   sql: >-
     SELECT v.id, v.pasajero_usuario_id, v.conductor_id,
            v.origen_zona_id, zo.nombre AS origen_zona,
+           v.origen_lat, v.origen_lng, v.origen_direccion,
            v.destino_zona_id, zd.nombre AS destino_zona,
+           v.destino_lat, v.destino_lng, v.destino_direccion,
            v.categoria_viaje, v.moneda, v.distancia_km,
            v.tarifa_base, v.multiplicador_demanda, v.monto_total,
            v.estado, v.cancelado_por, v.calificacion_viaje,
@@ -268,7 +282,9 @@ ListarViajesConductor:
   sql: >-
     SELECT v.id, v.pasajero_usuario_id, v.conductor_id,
            v.origen_zona_id, zo.nombre AS origen_zona,
+           v.origen_lat, v.origen_lng, v.origen_direccion,
            v.destino_zona_id, zd.nombre AS destino_zona,
+           v.destino_lat, v.destino_lng, v.destino_direccion,
            v.categoria_viaje, v.moneda, v.distancia_km,
            v.tarifa_base, v.multiplicador_demanda, v.monto_total,
            v.estado, v.cancelado_por, v.calificacion_viaje,
@@ -297,7 +313,9 @@ ObtenerViajeParaConductor:
   sql: >-
     SELECT v.id, v.pasajero_usuario_id, v.conductor_id,
            v.origen_zona_id, zo.nombre AS origen_zona,
+           v.origen_lat, v.origen_lng, v.origen_direccion,
            v.destino_zona_id, zd.nombre AS destino_zona,
+           v.destino_lat, v.destino_lng, v.destino_direccion,
            v.categoria_viaje, v.moneda, v.distancia_km,
            v.tarifa_base, v.multiplicador_demanda, v.monto_total,
            v.estado, v.cancelado_por, v.calificacion_viaje,
@@ -324,7 +342,9 @@ IniciarViaje:
       AND v.estado = 'SOLICITADO'
       AND zo.id = v.origen_zona_id
       AND zd.id = v.destino_zona_id
-    RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona
+    RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona,
+              v.origen_lat, v.origen_lng, v.origen_direccion,
+              v.destino_lat, v.destino_lng, v.destino_direccion
 
 FinalizarViaje:
   description: 'EN_CURSO → COMPLETADO; guarda de estado y propiedad del conductor'
@@ -340,7 +360,9 @@ FinalizarViaje:
       AND v.estado = 'EN_CURSO'
       AND zo.id = v.origen_zona_id
       AND zd.id = v.destino_zona_id
-    RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona
+    RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona,
+              v.origen_lat, v.origen_lng, v.origen_direccion,
+              v.destino_lat, v.destino_lng, v.destino_direccion
 
 ActualizarViajeCanceladoPor:
   description: 'Baja lógica con motivo CONDUCTOR|SISTEMA; nunca DELETE'
@@ -356,7 +378,9 @@ ActualizarViajeCanceladoPor:
       AND v.estado = ANY($3::estado_viaje_enum[])
       AND zo.id = v.origen_zona_id
       AND zd.id = v.destino_zona_id
-    RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona
+    RETURNING v.*, zo.nombre AS origen_zona, zd.nombre AS destino_zona,
+              v.origen_lat, v.origen_lng, v.origen_direccion,
+              v.destino_lat, v.destino_lng, v.destino_direccion
 
 ObtenerViajeParaPago:
   description: 'Viaje COMPLETADO del pasajero; importe y moneda para el pago (015)'

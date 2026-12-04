@@ -74,7 +74,7 @@ export const createHandlers = (deps: HandlerDeps): DeliveryHandlers => ({
         authorization: metadataString(call.metadata, 'authorization'),
         idempotencyKey: metadataString(call.metadata, 'idempotency-key'),
         action: call.request.action,
-        params: fromStruct(call.request.params),
+        params: fromStruct(call.request.params) as Record<string, unknown>,
       });
 
       if (respuesta.status >= 400) {

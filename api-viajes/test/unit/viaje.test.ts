@@ -258,6 +258,12 @@ describe('Trips.Viaje.solicitarViaje (T-006)', () => {
       7.53,
       1.1,
       8.28,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
     ]);
   });
 

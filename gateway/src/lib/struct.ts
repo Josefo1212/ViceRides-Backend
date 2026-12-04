@@ -20,8 +20,13 @@ export interface ProtoValue {
 const esObjeto = (valor: unknown): valor is Record<string, unknown> =>
   typeof valor === 'object' && valor !== null && !Array.isArray(valor);
 
-/** JSON → Struct. Todo lo que no sea objeto queda vacio. */
+const LIST_SENTINEL = '__vicerides_list__';
+
+/** JSON → Struct. Los arrays se envuelven con un sentinel. */
 export const toStruct = (valor: unknown): StructValue => {
+  if (Array.isArray(valor)) {
+    return { fields: { [LIST_SENTINEL]: { listValue: { values: valor.map(toValue) } } } };
+  }
   const fields: Record<string, ProtoValue> = {};
   if (esObjeto(valor)) {
     for (const [clave, entry] of Object.entries(valor)) {
@@ -40,9 +45,12 @@ const toValue = (valor: unknown): ProtoValue => {
   return { structValue: toStruct(valor) };
 };
 
-/** Struct → JSON. Un mensaje ausente se lee como objeto vacio. */
-export const fromStruct = (mensaje: StructValue | undefined): Record<string, unknown> => {
+/** Struct → JSON. Desenvuelve el sentinel de arrays. */
+export const fromStruct = (mensaje: StructValue | undefined): unknown => {
   const fields = mensaje?.fields ?? {};
+  if (Object.keys(fields).length === 1 && fields[LIST_SENTINEL]?.listValue !== undefined) {
+    return fields[LIST_SENTINEL].listValue.values.map(fromValue);
+  }
   return Object.fromEntries(
     Object.entries(fields).map(([clave, valor]) => [clave, fromValue(valor)]),
   );

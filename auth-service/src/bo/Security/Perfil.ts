@@ -182,9 +182,9 @@ export interface MisPerfilesData {
 }
 
 /** Entrada de `ACTIVATE_MY_PROFILE`/`DEACTIVATE_MY_PROFILE`. */
-export interface MiPerfilInput {
-  readonly profileId: number;
-}
+export type MiPerfilInput =
+  | { readonly profileId: number }
+  | { readonly profileName: string };
 
 interface UsuarioRow extends QueryResultRow {
   id: string;
@@ -491,23 +491,12 @@ export class Perfil {
 
   /** `ACTIVATE_MY_PROFILE`: el usuario activa un perfil auto-asignable. */
   async activarMiPerfil(input: MiPerfilInput): Promise<MisPerfilesData> {
-    const query = requireQuery('ObtenerPerfilAsignable');
-    const result = await this.db.query<PerfilAsignableRow>(
-      query.sql,
-      bind(query, { profileId: input.profileId }),
-    );
-    const fila = result.rows[0];
-    if (fila === undefined) {
-      throw ErrorNegocio.notFound('Perfil no encontrado');
-    }
-    if (!fila.activo || !esAutoAsignable(fila.nombre_perfil)) {
-      throw ErrorNegocio.forbidden(`El perfil "${fila.nombre_perfil}" no es auto-asignable`);
-    }
+    const perfil = await this.resolverPerfilAutoAsignable(input);
 
     const asignar = requireQuery('AsignarPerfilPorId');
     const asignado = await this.db.query(
       asignar.sql,
-      bind(asignar, { usuarioId: this.userContext.usuarioId, perfilId: input.profileId }),
+      bind(asignar, { usuarioId: this.userContext.usuarioId, perfilId: perfil.id }),
     );
 
     if (asignado.rowCount === 1) {
@@ -518,34 +507,42 @@ export class Perfil {
 
   /** `DEACTIVATE_MY_PROFILE`: el usuario desactiva un perfil auto-asignable. */
   async desactivarMiPerfil(input: MiPerfilInput): Promise<MisPerfilesData> {
-    const query = requireQuery('ObtenerPerfilAsignable');
-    const result = await this.db.query<PerfilAsignableRow>(
-      query.sql,
-      bind(query, { profileId: input.profileId }),
-    );
-    const fila = result.rows[0];
-    if (fila === undefined) {
-      throw ErrorNegocio.notFound('Perfil no encontrado');
-    }
-    if (!esAutoAsignable(fila.nombre_perfil)) {
-      throw ErrorNegocio.forbidden(`El perfil "${fila.nombre_perfil}" no es auto-asignable`);
-    }
+    const perfil = await this.resolverPerfilAutoAsignable(input);
 
     const actuales = await this.listarMisPerfiles();
-    if (actuales.some((p) => p.id === input.profileId) && actuales.length === 1) {
+    if (actuales.some((p) => p.id === perfil.id) && actuales.length === 1) {
       throw ErrorNegocio.conflict('La cuenta no puede quedarse sin perfiles');
     }
 
     const eliminar = requireQuery('EliminarPerfilUsuario');
     const eliminado = await this.db.query(
       eliminar.sql,
-      bind(eliminar, { usuarioId: this.userContext.usuarioId, perfilId: input.profileId }),
+      bind(eliminar, { usuarioId: this.userContext.usuarioId, perfilId: perfil.id }),
     );
 
     if (eliminado.rowCount === 1) {
       await notifyInvalidation({ kind: 'user-tokens', userId: this.userContext.usuarioId });
     }
     return { profiles: await this.listarMisPerfiles() };
+  }
+
+  private async resolverPerfilAutoAsignable(input: MiPerfilInput): Promise<PerfilAsignableRow> {
+    const porNombre = 'profileName' in input;
+    const query = requireQuery(
+      porNombre ? 'ObtenerPerfilAsignablePorNombre' : 'ObtenerPerfilAsignable',
+    );
+    const result = await this.db.query<PerfilAsignableRow>(
+      query.sql,
+      bind(query, porNombre ? { nombrePerfil: input.profileName } : { profileId: input.profileId }),
+    );
+    const fila = result.rows[0];
+    if (fila === undefined) {
+      throw ErrorNegocio.notFound('Perfil no encontrado');
+    }
+    if (!fila.activo || !esAutoAsignable(fila.nombre_perfil)) {
+      throw ErrorNegocio.forbidden(`El perfil "${fila.nombre_perfil}" no es auto-asignable`);
+    }
+    return fila;
   }
 
   /** Perfiles del usuario autenticado (para la auto-asignación). */

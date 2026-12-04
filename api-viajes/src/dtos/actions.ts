@@ -117,15 +117,46 @@ export const actionSchemas = {
 
   /** Alta de una solicitud de viaje (BO `Trips.Viaje.solicitarViaje`). */
   REQUEST_TRIP: z
-    .strictObject({
-      origenZonaId: z.int().positive(),
-      destinoZonaId: z.int().positive(),
+    .object({
+      origenZonaId: z.int().positive().optional(),
+      destinoZonaId: z.int().positive().optional(),
+      origin: z
+        .object({
+          lat: z.number().min(-90).max(90),
+          lng: z.number().min(-180).max(180),
+          address: z.string().trim().max(255).optional(),
+          label: z.string().trim().max(255).optional(),
+          placeId: z.string().trim().max(255).optional(),
+        })
+        .strict()
+        .optional(),
+      destination: z
+        .object({
+          lat: z.number().min(-90).max(90),
+          lng: z.number().min(-180).max(180),
+          address: z.string().trim().max(255).optional(),
+          label: z.string().trim().max(255).optional(),
+          placeId: z.string().trim().max(255).optional(),
+        })
+        .strict()
+        .optional(),
       categoria: TRIP_CATEGORY.optional(),
       moneda: TRIP_CURRENCY.optional(),
       distanciaKm: DISTANCIA_KM,
     })
-    .refine((valor) => valor.origenZonaId !== valor.destinoZonaId, {
-      message: 'origenZonaId y destinoZonaId deben ser distintos',
+    .strict()
+    .superRefine((valor, ctx) => {
+      const hasOrigin = valor.origenZonaId !== undefined || valor.origin !== undefined;
+      const hasDestination = valor.destinoZonaId !== undefined || valor.destination !== undefined;
+      if (!hasOrigin) ctx.addIssue({ code: 'custom', message: 'origenZonaId u origin requerido' });
+      if (!hasDestination) ctx.addIssue({ code: 'custom', message: 'destinoZonaId o destination requerido' });
+      if (
+        valor.origenZonaId !== undefined &&
+        valor.destinoZonaId !== undefined &&
+        valor.origenZonaId === valor.destinoZonaId
+      ) {
+        ctx.addIssue({ code: 'custom', message: 'origenZonaId y destinoZonaId deben ser distintos' });
+      }
     }),
 
   /** Viajes propios paginados (BO `Trips.Viaje.listarMisViajes`). */

@@ -38,6 +38,8 @@ export interface ZonaItem {
   readonly cityName: string;
   readonly stateId: number;
   readonly stateName: string;
+  readonly lat: number | null;
+  readonly lng: number | null;
   readonly isActive: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -84,6 +86,8 @@ interface ZonaRow extends QueryResultRow {
   ciudad: string;
   entidad_federal_id: number;
   entidad_federal: string;
+  lat: string | number | null;
+  lng: string | number | null;
   activo: boolean;
   created_at: Date;
   updated_at: Date;
@@ -108,6 +112,8 @@ const aZona = (fila: ZonaRow): ZonaItem => ({
   cityName: fila.ciudad,
   stateId: fila.entidad_federal_id,
   stateName: fila.entidad_federal,
+  lat: fila.lat == null ? null : Number(fila.lat),
+  lng: fila.lng == null ? null : Number(fila.lng),
   isActive: fila.activo,
   createdAt: fila.created_at.toISOString(),
   updatedAt: fila.updated_at.toISOString(),

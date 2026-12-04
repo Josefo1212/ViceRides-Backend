@@ -1,29 +1,240 @@
+name: vicerides
+
 services:
-  gateway:
-    image: nginx:1.29-alpine
-    # Mientras los microservicios corren en el host (pnpm dev), Nginx comparte
-    # ese namespace de red: 127.0.0.1 alcanza a auth/viajes/gateway y evita el
-    # puente Docker, que en este entorno no enruta hacia el host.
-    network_mode: host
-    entrypoint:
-      - /bin/sh
-      - -c
-      - "rm -f /etc/nginx/conf.d/default.conf && exec /docker-entrypoint.sh nginx -g 'daemon off;'"
+  cache-service:
+    image: josefo1212/vicerides-cache-service:1.0.0
+    build:
+      context: ./cache-service
+      dockerfile: Dockerfile
+    env_file:
+      - ./cache-service/.env
     environment:
-      PORT: '${GATEWAY_PORT:-8080}'
-      AUTH_UPSTREAM: '${AUTH_UPSTREAM:-127.0.0.1:3001}'
-      VIAJES_UPSTREAM: '${VIAJES_UPSTREAM:-127.0.0.1:3002}'
-      DELIVERY_UPSTREAM: '${DELIVERY_UPSTREAM:-127.0.0.1:3003}'
-      GATEWAY_UPSTREAM_HOST: '${GATEWAY_UPSTREAM_HOST:-127.0.0.1}'
-      GATEWAY_UPSTREAM_PORT: '${GATEWAY_UPSTREAM_PORT:-3000}'
-      NGINX_ENVSUBST_FILTER: '^(PORT|AUTH_UPSTREAM|VIAJES_UPSTREAM|DELIVERY_UPSTREAM|GATEWAY_UPSTREAM_HOST|GATEWAY_UPSTREAM_PORT)$$'
-    volumes:
-      - ./gateway/nginx.conf.template:/etc/nginx/templates/gateway.conf.template:ro
+      NODE_ENV: production
+      HOST: 0.0.0.0
+    expose:
+      - "3004"
+      - "50052"
     healthcheck:
-      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:${GATEWAY_PORT:-8080}/healthz || exit 1']
-      interval: 5s
-      timeout: 3s
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3004/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 4s
       retries: 12
+      start_period: 20s
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks:
+      - vicerides-net
+
+  auth-service:
+    image: josefo1212/vicerides-auth-service:1.0.0
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    env_file:
+      - ./auth-service/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      COOKIE_SECURE: "true"
+      CACHE_GRPC_ADDRESS: cache-service:50052
+    expose:
+      - "3001"
+      - "50051"
+    depends_on:
+      cache-service:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 25s
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks:
+      - vicerides-net
+
+  api-viajes:
+    image: josefo1212/vicerides-api-viajes:1.0.0
+    build:
+      context: ./api-viajes
+      dockerfile: Dockerfile
+    env_file:
+      - ./api-viajes/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      AUTH_GRPC_ADDRESS: auth-service:50051
+      CACHE_GRPC_ADDRESS: cache-service:50052
+    expose:
+      - "3002"
+      - "50053"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      cache-service:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3002/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 40s
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks:
+      - vicerides-net
+
+  api-delivery:
+    image: josefo1212/vicerides-api-delivery:1.0.0
+    build:
+      context: ./api-delivery
+      dockerfile: Dockerfile
+    env_file:
+      - ./api-delivery/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      AUTH_GRPC_ADDRESS: auth-service:50051
+      CACHE_GRPC_ADDRESS: cache-service:50052
+    expose:
+      - "3003"
+      - "50054"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      cache-service:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3003/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 40s
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks:
+      - vicerides-net
+
+  gateway:
+    image: josefo1212/vicerides-gateway:1.0.0
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    env_file:
+      - ./gateway/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      AUTH_GRPC_ADDRESS: auth-service:50051
+      VIAJES_GRPC_ADDRESS: api-viajes:50053
+      DELIVERY_GRPC_ADDRESS: api-delivery:50054
+    expose:
+      - "3000"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      api-viajes:
+        condition: service_healthy
+      api-delivery:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 4s
+      retries: 10
+      start_period: 10s
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks:
+      - vicerides-net
+
+  edge:
+    image: josefo1212/vicerides-edge:1.0.0
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile.nginx
+    environment:
+      PORT: "8080"
+      AUTH_UPSTREAM: auth-service:3001
+      VIAJES_UPSTREAM: api-viajes:3002
+      DELIVERY_UPSTREAM: api-delivery:3003
+      GATEWAY_UPSTREAM_HOST: gateway
+      GATEWAY_UPSTREAM_PORT: "3000"
+      NGINX_ENVSUBST_FILTER: '^(PORT|AUTH_UPSTREAM|VIAJES_UPSTREAM|DELIVERY_UPSTREAM|GATEWAY_UPSTREAM_HOST|GATEWAY_UPSTREAM_PORT)$$'
+    expose:
+      - "8080"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      api-viajes:
+        condition: service_healthy
+      api-delivery:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
       start_period: 5s
     restart: unless-stopped
     stop_grace_period: 10s
+    networks:
+      - vicerides-net
+
+  frontend:
+    image: josefo1212/vicerides-frontend:1.0.0
+    build:
+      context: ../VICEGO
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ""
+        VITE_USE_MOCKS: "false"
+        VITE_DEFAULT_CITY_ID: "1"
+    expose:
+      - "80"
+    depends_on:
+      edge:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+    stop_grace_period: 10s
+    networks:
+      - vicerides-net
+
+networks:
+  vicerides-net:
+    name: vicerides-net
+    driver: bridge

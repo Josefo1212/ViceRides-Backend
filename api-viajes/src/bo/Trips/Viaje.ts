@@ -41,10 +41,20 @@ type CancelledBy = 'PASSENGER' | 'DRIVER' | 'SYSTEM';
 type EstadoBd = 'SOLICITADO' | 'EN_CURSO' | 'COMPLETADO' | 'CANCELADO';
 type MotivoBd = 'PASAJERO' | 'CONDUCTOR' | 'SISTEMA';
 
+export interface TripLocationInput {
+  readonly lat: number;
+  readonly lng: number;
+  readonly address?: string;
+  readonly label?: string;
+  readonly placeId?: string;
+}
+
 /** Entrada de `REQUEST_TRIP`. El pasajero NO forma parte de ella (FR-005). */
 export interface SolicitarViajeInput {
-  readonly origenZonaId: number;
-  readonly destinoZonaId: number;
+  readonly origenZonaId?: number;
+  readonly destinoZonaId?: number;
+  readonly origin?: TripLocationInput;
+  readonly destination?: TripLocationInput;
   readonly categoria?: CategoriaApi;
   readonly moneda?: Moneda;
   readonly distanciaKm: number;
@@ -70,6 +80,12 @@ export interface CancelarPorSistemaInput extends ObtenerViajeInput {
   readonly reason?: string;
 }
 
+export interface TripLocation {
+  readonly lat: number | null;
+  readonly lng: number | null;
+  readonly address: string | null;
+}
+
 /** Viaje en la forma del contrato, en inglés `camelCase` (Art. 4.4). */
 export interface TripItem {
   readonly id: string;
@@ -77,8 +93,10 @@ export interface TripItem {
   readonly driverId: string | null;
   readonly originZoneId: number;
   readonly originZone: string;
+  readonly origin: TripLocation;
   readonly destinationZoneId: number;
   readonly destinationZone: string;
+  readonly destination: TripLocation;
   readonly category: CategoriaApi;
   readonly currency: Moneda;
   readonly distanceKm: number;
@@ -112,8 +130,14 @@ interface ViajeRow extends QueryResultRow {
   conductor_id: string | null;
   origen_zona_id: number;
   origen_zona: string;
+  origen_lat: string | number | null;
+  origen_lng: string | number | null;
+  origen_direccion: string | null;
   destino_zona_id: number;
   destino_zona: string;
+  destino_lat: string | number | null;
+  destino_lng: string | number | null;
+  destino_direccion: string | null;
   categoria_viaje: CategoriaTarifa;
   moneda: Moneda;
   distancia_km: string;
@@ -143,6 +167,8 @@ interface ZonaRow extends QueryResultRow {
   id: number;
   ciudad_id: number;
   activo: boolean;
+  lat: string | number | null;
+  lng: string | number | null;
 }
 
 interface CandidatoRow extends QueryResultRow {
@@ -203,6 +229,8 @@ const PAGE_SIZE_MAX = 100;
 const iso = (fecha: Date): string => fecha.toISOString();
 const isoNula = (fecha: Date | null): string | null => (fecha === null ? null : iso(fecha));
 
+const numOrNull = (v: string | number | null | undefined): number | null => (v == null ? null : Number(v));
+
 /** Traduce una fila de `viaje` al contrato (Art. 4.4); `numeric` llega como texto. */
 const aTrip = (fila: ViajeRow): TripItem => ({
   id: fila.id,
@@ -210,8 +238,18 @@ const aTrip = (fila: ViajeRow): TripItem => ({
   driverId: fila.conductor_id,
   originZoneId: fila.origen_zona_id,
   originZone: fila.origen_zona,
+  origin: {
+    lat: numOrNull(fila.origen_lat),
+    lng: numOrNull(fila.origen_lng),
+    address: fila.origen_direccion,
+  },
   destinationZoneId: fila.destino_zona_id,
   destinationZone: fila.destino_zona,
+  destination: {
+    lat: numOrNull(fila.destino_lat),
+    lng: numOrNull(fila.destino_lng),
+    address: fila.destino_direccion,
+  },
   category: CATEGORIA_API[fila.categoria_viaje],
   currency: fila.moneda,
   distanceKm: Number(fila.distancia_km),
@@ -267,14 +305,17 @@ export class Viaje {
     const categoria = input.categoria ?? 'STANDARD';
     const moneda = input.moneda ?? 'USD';
 
-    const origen = await this.exigirZonaActiva(input.origenZonaId);
-    await this.exigirZonaActiva(input.destinoZonaId);
+    const origen = await this.resolverZona(input.origenZonaId, input.origin, 'origen');
+    const destino = await this.resolverZona(input.destinoZonaId, input.destination, 'destino');
+    if (origen.id === destino.id) {
+      throw ErrorNegocio.conflict('El origen y el destino deben ser distintos');
+    }
     await this.exigirSinViajeActivo();
 
     const demandar = require('ContarSolicitudesPorZona');
     const conteo = await this.db.query<TotalRow>(
       demandar.sql,
-      bind(demandar, { zonaId: input.origenZonaId }),
+      bind(demandar, { zonaId: origen.id }),
     );
     const tarifa = calcularTarifa({
       categoria: CATEGORIA_BD[categoria],
@@ -289,14 +330,20 @@ export class Viaje {
         insertar.sql,
         bind(insertar, {
           pasajeroUsuarioId: this.usuarioId,
-          origenZonaId: input.origenZonaId,
-          destinoZonaId: input.destinoZonaId,
+          origenZonaId: origen.id,
+          destinoZonaId: destino.id,
           categoria: CATEGORIA_BD[categoria],
           moneda,
           distanciaKm: input.distanciaKm,
           tarifaBase: tarifa.tarifaBase,
           multiplicadorDemanda: tarifa.multiplicadorDemanda,
           montoTotal: tarifa.montoTotal,
+          origenLat: input.origin?.lat ?? null,
+          origenLng: input.origin?.lng ?? null,
+          origenDireccion: input.origin?.address ?? input.origin?.label ?? null,
+          destinoLat: input.destination?.lat ?? null,
+          destinoLng: input.destination?.lng ?? null,
+          destinoDireccion: input.destination?.address ?? input.destination?.label ?? null,
         }),
       );
       const trip = await this.leer(firstRow(creado).id);
@@ -648,6 +695,46 @@ export class Viaje {
     if (fila === undefined) throw ErrorNegocio.notFound('La zona indicada no existe');
     if (fila.activo === false) throw ErrorNegocio.conflict('La zona indicada está inactiva');
     return fila;
+  }
+
+  /**
+   * Resuelve la zona de servicio para una ubicación. Acepta zona explícita (compat) o
+   * coordenadas; con coordenadas selecciona la zona activa con lat/lng más cercana.
+   */
+  private async resolverZona(
+    zonaId: number | undefined,
+    location: TripLocationInput | undefined,
+    label: 'origen' | 'destino',
+  ): Promise<ZonaRow> {
+    if (zonaId !== undefined) return this.exigirZonaActiva(zonaId);
+    if (location === undefined) {
+      throw ErrorNegocio.conflict(`Debes indicar ${label}ZonaId o ${label} con coordenadas`);
+    }
+    const listar = require('ListarZonas');
+    const zonas = await this.db.query<ZonaRow>(
+      listar.sql,
+      bind(listar, { ciudadId: null, activo: true, limite: 500, desplazamiento: 0 }),
+    );
+    let best: ZonaRow | undefined;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const z of zonas.rows) {
+      if (z.lat === null || z.lng === null) continue;
+      const lat = Number(z.lat);
+      const lng = Number(z.lng);
+      const d = Math.hypot(lat - location.lat, lng - location.lng);
+      if (d < bestDist) {
+        bestDist = d;
+        best = z;
+      }
+    }
+    if (best === undefined) {
+      throw ErrorNegocio.conflict(`No hay zonas de servicio con coordenadas para ${label}`);
+    }
+    // ~0.12 grados ~ 13km; evita asignar zonas lejanas.
+    if (bestDist > 0.12) {
+      throw ErrorNegocio.conflict(`La ubicación de ${label} está fuera del área de servicio`);
+    }
+    return best;
   }
 
   /** Sin viaje `SOLICITADO`/`EN_CURSO` del pasajero del JWT, o `409` (FR-006). */

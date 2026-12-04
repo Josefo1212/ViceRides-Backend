@@ -61,12 +61,28 @@ const bootstrap = async (): Promise<void> => {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
-  // Fail-fast (Q3): sin JWKS no se puede verificar ningún token; se cierra y se
-  // sale con 1 en vez de arrancar en un estado degradado.
-  try {
-    await app.jwtVerifier.load();
-  } catch (error) {
-    logger.error({ err: error }, 'no se pudo cargar el JWKS de auth-service');
+  // JWKS es requerido para verificar JWT. En dev los servicios pueden arrancar
+  // fuera de orden; reintentamos antes de fallar para evitar caídas por carrera.
+  const jwksRetries = 15;
+  const jwksDelayMs = 2000;
+  let jwksLoaded = false;
+  for (let attempt = 1; attempt <= jwksRetries; attempt += 1) {
+    try {
+      await app.jwtVerifier.load();
+      jwksLoaded = true;
+      break;
+    } catch (error) {
+      const last = attempt === jwksRetries;
+      logger[last ? 'error' : 'warn'](
+        { err: error, attempt, jwksRetries },
+        last
+          ? 'no se pudo cargar el JWKS de auth-service'
+          : 'JWKS no disponible, reintentando',
+      );
+      if (!last) await new Promise((resolve) => setTimeout(resolve, jwksDelayMs));
+    }
+  }
+  if (!jwksLoaded) {
     await app.close();
     await app.grpcServer.stop();
     app.cache.close();

@@ -86,7 +86,9 @@ beforeEach(() => {
     query: async (sql: string, params: unknown[] = []) => {
       llamadasSql.push({ sql, params });
       if (sql.includes('FROM zona z')) {
-        return resultado([{ id: 3, ciudad_id: 7, activo: true }]);
+        const id = params[0];
+        if (id === 7) return resultado([{ id: 7, ciudad_id: 7, activo: true, lat: null, lng: null }]);
+        return resultado([{ id: 3, ciudad_id: 7, activo: true, lat: null, lng: null }]);
       }
       if (sql.includes('JOIN vehiculo v')) return resultado(mapa.candidatos ?? []);
       if (sql.includes("estado IN ('SOLICITADO', 'EN_CURSO')")) return resultado([]);

@@ -36,8 +36,14 @@ export const rbacActionSchemas = {
     profileId: positiveInt,
     action: z.string().regex(ACTION).max(80),
   }),
-  ACTIVATE_MY_PROFILE: z.strictObject({ profileId: positiveInt }),
-  DEACTIVATE_MY_PROFILE: z.strictObject({ profileId: positiveInt }),
+  ACTIVATE_MY_PROFILE: z.union([
+    z.strictObject({ profileId: positiveInt }),
+    z.strictObject({ profileName: z.string().regex(PROFILE_NAME) }),
+  ]),
+  DEACTIVATE_MY_PROFILE: z.union([
+    z.strictObject({ profileId: positiveInt }),
+    z.strictObject({ profileName: z.string().regex(PROFILE_NAME) }),
+  ]),
   SET_USER_PROFILES: z.strictObject({
     userId: z.uuid(),
     profileIds: z

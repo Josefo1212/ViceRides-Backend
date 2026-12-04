@@ -92,6 +92,8 @@ describe('bo/Trips/Zona.listarZonas', () => {
           cityName: 'Maracaibo',
           stateId: 1,
           stateName: 'Zulia',
+          lat: null,
+          lng: null,
           isActive: true,
           createdAt: '2026-11-19T12:00:00.000Z',
           updatedAt: '2026-11-19T12:00:00.000Z',

@@ -29,10 +29,31 @@ const PASSWORD = 'Password123';
 const passwordHash = '$argon2id$v=19$m=19456,t=2,p=1$jpzFMZPdWNm0Coa9+vxt7w$lRXbWYdjzkirC31rUFcSCcC/Ejl8CfIq9cTkzM2b1jo';
 
 const ZONES_BY_CITY = {
-  Maracaibo: ['Bella Vista', 'La Lago', 'Cecilio Acosta', 'Sambil', 'Centro', 'La Chinita'],
-  'San Francisco': ['San Francisco Centro', 'La Polar', 'Sierra Maestra', 'Los Cortijos'],
-  Cabimas: ['Cabimas Centro', 'La Rosa', 'Ambrosio', 'Punta Icotea'],
-  'Ciudad Ojeda': ['Ciudad Ojeda Centro', 'Las Morochas', 'Tamare'],
+  Maracaibo: [
+    { name: 'Bella Vista', lat: 10.6778, lng: -71.6125 },
+    { name: 'La Lago', lat: 10.6717, lng: -71.6069 },
+    { name: 'Cecilio Acosta', lat: 10.6383, lng: -71.6358 },
+    { name: 'Sambil', lat: 10.6758, lng: -71.6208 },
+    { name: 'Centro', lat: 10.6427, lng: -71.6125 },
+    { name: 'La Chinita', lat: 10.6667, lng: -71.6050 },
+  ],
+  'San Francisco': [
+    { name: 'San Francisco Centro', lat: 10.5594, lng: -71.6389 },
+    { name: 'La Polar', lat: 10.5678, lng: -71.6272 },
+    { name: 'Sierra Maestra', lat: 10.5833, lng: -71.6500 },
+    { name: 'Los Cortijos', lat: 10.5500, lng: -71.6167 },
+  ],
+  Cabimas: [
+    { name: 'Cabimas Centro', lat: 10.4019, lng: -71.4461 },
+    { name: 'La Rosa', lat: 10.4167, lng: -71.4333 },
+    { name: 'Ambrosio', lat: 10.3833, lng: -71.4500 },
+    { name: 'Punta Icotea', lat: 10.3667, lng: -71.4667 },
+  ],
+  'Ciudad Ojeda': [
+    { name: 'Ciudad Ojeda Centro', lat: 10.2019, lng: -71.3111 },
+    { name: 'Las Morochas', lat: 10.2167, lng: -71.3333 },
+    { name: 'Tamare', lat: 10.1833, lng: -71.3000 },
+  ],
 };
 
 const DRIVERS = [
@@ -98,13 +119,16 @@ try {
       continue;
     }
     const cityId = ciudad.rows[0].id;
-    for (const name of zones) {
+    for (const zone of zones) {
       const inserted = await client.query(
-        `INSERT INTO zona (ciudad_id, nombre, activo)
-         VALUES ($1, $2, true)
-         ON CONFLICT (ciudad_id, nombre) DO UPDATE SET activo = true, updated_at = now()
+        `INSERT INTO zona (ciudad_id, nombre, lat, lng, activo)
+         VALUES ($1, $2, $3, $4, true)
+         ON CONFLICT (ciudad_id, nombre) DO UPDATE SET
+           lat = COALESCE(EXCLUDED.lat, zona.lat),
+           lng = COALESCE(EXCLUDED.lng, zona.lng),
+           activo = true, updated_at = now()
          RETURNING (xmax = 0) AS inserted`,
-        [cityId, name],
+        [cityId, zone.name, zone.lat, zone.lng],
       );
       if (inserted.rows[0]?.inserted) zonesCreated += 1;
     }

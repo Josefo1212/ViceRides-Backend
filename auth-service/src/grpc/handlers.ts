@@ -187,7 +187,7 @@ export const createHandlers = (deps: HandlerDeps): AuthHandlers => {
             authorization: metadataString(call.metadata, 'authorization'),
             'idempotency-key': metadataString(call.metadata, 'idempotency-key'),
           },
-          body: { action: call.request.action, params: fromStruct(call.request.params) },
+          body: { action: call.request.action, params: fromStruct(call.request.params) as Record<string, unknown> },
         });
         const response: ExecuteResponse = {
           ok: result.ok,
