@@ -1,5 +1,7 @@
 """Utilidades de transformación sin estado de negocio."""
 
+from uuid import UUID
+
 from etl_worker.errors import TransformError
 from etl_worker.extract.base import Fila
 
@@ -24,9 +26,11 @@ def entero(fila: Fila, nombre: str) -> int:
 
 def texto(fila: Fila, nombre: str) -> str:
     valor = campo(fila, nombre)
-    if not isinstance(valor, str):
-        raise TransformError(f"texto inválido: {nombre}")
-    return valor
+    if isinstance(valor, str):
+        return valor
+    if isinstance(valor, UUID):
+        return str(valor)
+    raise TransformError(f"texto inválido: {nombre} ({type(valor).__name__})")
 
 
 def entero_opcional(fila: Fila, nombre: str) -> int | None:
@@ -45,9 +49,11 @@ def texto_opcional(fila: Fila, nombre: str) -> str | None:
     valor = campo(fila, nombre)
     if valor is None:
         return None
-    if not isinstance(valor, str):
-        raise TransformError(f"texto inválido: {nombre}")
-    return valor
+    if isinstance(valor, str):
+        return valor
+    if isinstance(valor, UUID):
+        return str(valor)
+    raise TransformError(f"texto inválido: {nombre} ({type(valor).__name__})")
 
 
 def bandera(fila: Fila, nombre: str) -> bool:

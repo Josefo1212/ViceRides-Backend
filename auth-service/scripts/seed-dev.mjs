@@ -77,6 +77,26 @@ try {
      ON CONFLICT (entidad_federal_id, nombre) DO NOTHING`,
     [ENTIDAD_FEDERAL, CIUDAD],
   );
+  await client.query(
+    `INSERT INTO entidad_federal (nombre) VALUES ($1)
+     ON CONFLICT (nombre) DO NOTHING`,
+    ['Zulia'],
+  );
+  await client.query(
+    `INSERT INTO ciudad (entidad_federal_id, nombre)
+     SELECT ef.id, c.nombre
+     FROM entidad_federal ef
+     CROSS JOIN (VALUES
+       ('El Toro'), ('San Timoteo'), ('Cabimas'), ('Encontrados'), ('San Carlos del Zulia'),
+       ('Pueblo Nuevo-El Chivo'), ('La Concepción'), ('Casigua-El Cubo'), ('Concepción'),
+       ('Ciudad Ojeda'), ('Machiques'), ('San Rafael de El Moján'), ('Maracaibo'),
+       ('Los Puertos de Altagracia'), ('Sinamaica'), ('Villa del Rosario'), ('San Francisco'),
+       ('Santa Rita'), ('Tía Juana'), ('Bobures'), ('Bachaquero')
+     ) AS c(nombre)
+     WHERE ef.nombre = $1
+     ON CONFLICT (entidad_federal_id, nombre) DO NOTHING`,
+    ['Zulia'],
+  );
   const ciudad = await client.query(
     `SELECT c.id FROM ciudad c
      JOIN entidad_federal e ON e.id = c.entidad_federal_id

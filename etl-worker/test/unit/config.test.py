@@ -45,7 +45,7 @@ def test_dry_run_no_exige_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert config.dry_run is True
     assert config.service_name == "etl-worker"
-    assert config.dw_schema == "public"
+    assert config.dw_schema == "dw"
     assert config.batch_size == 500
     assert config.checkpoint_path.endswith("checkpoints.json")
 

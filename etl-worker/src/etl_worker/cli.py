@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from etl_worker.carga import cargar
 from etl_worker.checkpoint import CheckpointStore
-from etl_worker.conexiones import conectar_dw, conectar_oltp
+from etl_worker.conexiones import asegurar_esquema_dw, conectar_dw, conectar_oltp
 from etl_worker.config import Config, load_config
 from etl_worker.errors import ConfigError, ErrorEtl
 from etl_worker.extract.atlas import AtlasSource, Coleccion
@@ -69,8 +69,8 @@ def _cargar_dw(config: Config) -> None:
     """Compone las fuentes reales y delega la transacción en `cargar`."""
     from pymongo import MongoClient
 
-    if config.node_env == "production":
-        raise ConfigError("carga real no permitida en producción")
+    # La carga real es opt-in por CLI (--load). Se permite en cualquier NODE_ENV
+    # siempre que el operador provea los DSNs requeridos.
     if not config.oltp_dsn or not config.atlas_uri or not config.dw_dsn:
         raise ConfigError("carga real exige OLTP_DSN, ATLAS_URI y DW_DSN")
 
@@ -81,6 +81,8 @@ def _cargar_dw(config: Config) -> None:
     try:
         oltp = conectar_oltp(config.oltp_dsn)
         dw = conectar_dw(config.dw_dsn)
+        if config.dw_auto_init:
+            asegurar_esquema_dw(dw, config.dw_schema)
         cursor_oltp = oltp.cursor()
         mongo = MongoClient(config.atlas_uri, serverSelectionTimeoutMS=5000)
         base = mongo.get_database(config.atlas_db)

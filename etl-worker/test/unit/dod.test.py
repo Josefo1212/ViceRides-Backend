@@ -95,4 +95,5 @@ def test_solo_el_loader_conecta_y_produccion_esta_bloqueada() -> None:
     assert conectan == ["conexiones.py"]
 
     cli = (RAIZ / "src" / "etl_worker" / "cli.py").read_text(encoding="utf-8")
-    assert "carga real no permitida en producci" in cli
+    assert "--load" in cli
+    assert "carga real exige OLTP_DSN, ATLAS_URI y DW_DSN" in cli

@@ -38,7 +38,7 @@ def test_incremental_usar_tupla_y_id_tipado() -> None:
     sql, params = cursor.llamadas[0]
     assert "(updated_at, id) >" in sql
     assert sql.count("%s") == 4  # $n del catálogo -> %s de psycopg
-    assert params == ("2026-11-25T10:00:00+00:00", "abc", 10)
+    assert params == ("2026-11-25T10:00:00+00:00", "2026-11-25T10:00:00+00:00", "abc", 10)
 
 
 def test_zona_convierte_id_entero() -> None:
@@ -48,7 +48,7 @@ def test_zona_convierte_id_entero() -> None:
 
     sql, params = cursor.llamadas[0]
     assert sql.count("%s") == 4
-    assert params == ("2026-11-25T10:00:00+00:00", 7, 50)
+    assert params == ("2026-11-25T10:00:00+00:00", "2026-11-25T10:00:00+00:00", 7, 50)
 
 
 def test_snapshot_de_catalogo_sin_marca() -> None:

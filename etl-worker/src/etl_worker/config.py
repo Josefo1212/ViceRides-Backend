@@ -16,6 +16,7 @@ _NOMBRES = (
     "DW_DSN",
     "DATABASE_URL",
     "DW_SCHEMA",
+    "DW_AUTO_INIT",
     "CHECKPOINT_PATH",
     "BATCH_SIZE",
     "LOG_LEVEL",
@@ -38,7 +39,8 @@ class Config(BaseModel):
     atlas_uri: str | None = Field(default=None, validation_alias="ATLAS_URI")
     atlas_db: str = Field(default="db_delivery", validation_alias="ATLAS_DB")
     dw_dsn: str | None = Field(default=None, validation_alias="DW_DSN")
-    dw_schema: str = Field(default="public", validation_alias="DW_SCHEMA")
+    dw_schema: str = Field(default="dw", validation_alias="DW_SCHEMA")
+    dw_auto_init: bool = Field(default=True, validation_alias="DW_AUTO_INIT")
     checkpoint_path: str = Field(
         default=".etl/checkpoints.json", validation_alias="CHECKPOINT_PATH"
     )

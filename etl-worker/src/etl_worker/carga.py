@@ -133,6 +133,7 @@ def cargar(
 ) -> ResultadoCarga:
     """Extrae, transforma y carga todo; confirmación o reversión en bloque."""
     loader = DwLoader(conexion_dw)
+    loader.ejecutar(f"SET search_path TO {config.dw_schema}, public")
     advertencias: list[str] = []
     try:
         extraidas: dict[str, list[Fila]] = {}

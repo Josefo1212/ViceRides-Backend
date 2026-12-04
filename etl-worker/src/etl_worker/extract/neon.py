@@ -32,18 +32,31 @@ class NeonSource:
         if limit <= 0:
             raise ExtraccionError(f"limit inválido para {entity}")
 
-        parametros: tuple[object, ...]
+        valores: dict[str, object]
         if consulta.watermark_column is None:
-            parametros = (limit,)
+            valores = {"limit": limit}
         elif watermark is None:
-            parametros = (None, None, limit)
+            valores = {"watermark": None, "last_id": None, "limit": limit}
         else:
-            parametros = (watermark, self._id_tipado(entity, consulta, last_id), limit)
+            valores = {
+                "watermark": watermark,
+                "last_id": self._id_tipado(entity, consulta, last_id),
+                "limit": limit,
+            }
 
         # El catálogo usa $n (convención del proyecto); psycopg exige %s.
-        sql = re.sub(r"\$\d+", "%s", consulta.sql)
+        # Un mismo $n puede repetirse (p.ej. watermark en WHERE); expandimos por placeholder.
+        parametros: list[object] = []
+        def _repl(match: re.Match[str]) -> str:
+            idx = int(match.group(0)[1:]) - 1
+            if idx < 0 or idx >= len(consulta.params):
+                raise ExtraccionError(f"placeholder inválido en {entity}: {match.group(0)}")
+            parametros.append(valores[consulta.params[idx]])
+            return "%s"
+
+        sql = re.sub(r"\$\d+", _repl, consulta.sql)
         cursor = self._connect()
-        cursor.execute(sql, parametros)
+        cursor.execute(sql, tuple(parametros))
         return cursor.fetchall()
 
     @staticmethod
@@ -54,4 +67,4 @@ class NeonSource:
             if not last_id.isdigit():
                 raise ExtraccionError(f"id inválido para {entity}: se esperaba entero")
             return int(last_id)
-        return last_id
+        return str(last_id)

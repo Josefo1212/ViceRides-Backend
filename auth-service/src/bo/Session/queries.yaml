@@ -150,3 +150,13 @@ ObtenerContextosPersonas:
     FROM persona p
     LEFT JOIN usuario u ON u.persona_id = p.id
     WHERE p.id = ANY($1::uuid[])
+
+ListarCiudadesPorEstado:
+  description: 'Catálogo de ciudades por nombre de entidad federal (registro)'
+  params: [entidadFederal]
+  sql: >-
+    SELECT c.id, c.nombre AS name, ef.id AS state_id, ef.nombre AS state_name
+    FROM ciudad c
+    JOIN entidad_federal ef ON ef.id = c.entidad_federal_id
+    WHERE ef.nombre = $1
+    ORDER BY c.nombre ASC

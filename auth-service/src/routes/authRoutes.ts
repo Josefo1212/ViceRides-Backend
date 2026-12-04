@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { QueryCatalog } from '../bo/Session/loader.js';
+import { bind, requireQuery, type QueryCatalog } from '../bo/Session/loader.js';
 import type { LockoutPolicy } from '../bo/Session/lockout.js';
 import { Sesion, type RequestMeta, type SesionEmitida } from '../bo/Session/Sesion.js';
 import { Usuario } from '../bo/Session/Usuario.js';
@@ -147,6 +147,25 @@ export const authRoutes = async (
     await sesion.cerrar(typeof token === 'string' ? token : undefined, metaDe(request));
     void reply.clearCookie(options.cookie.name, { path: options.cookie.path });
     return reply.code(200).send({ ok: true, data: { loggedOut: true } });
+  });
+
+  app.get('/cities', async (request) => {
+    const rawState = (request.query as { state?: unknown }).state;
+    const state = typeof rawState === 'string' && rawState.trim().length > 0 ? rawState.trim() : 'Zulia';
+    const listarCiudades = requireQuery(options.queries, 'ListarCiudadesPorEstado');
+    const rows = await options.db.query<{ id: number; name: string; state_id: number; state_name: string }>(
+      listarCiudades.sql,
+      bind(listarCiudades, { entidadFederal: state }),
+    );
+    return {
+      ok: true,
+      data: rows.rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        stateId: row.state_id,
+        stateName: row.state_name,
+      })),
+    };
   });
 
   app.get('/.well-known/jwks.json', async (_request, reply) => {

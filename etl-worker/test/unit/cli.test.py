@@ -82,33 +82,82 @@ def test_load_sin_dsns_falla_sin_conectar(monkeypatch: pytest.MonkeyPatch) -> No
     assert main(["--load"]) == 1
 
 
-def test_load_en_produccion_se_rechaza(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_load_en_produccion_permite_con_dsns(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    capturado: dict[str, object] = {}
+
+    class MongoFalso:
+        def get_database(self, nombre: str) -> object:
+            del nombre
+            return type("B", (), {"get_collection": lambda self, n: object()})()
+
+        def close(self) -> None:
+            return None
+
+    class ConexionFalsa:
+        def cursor(self) -> object:
+            return object()
+
+        def close(self) -> None:
+            return None
+
+    def cargar_falso(config: object, fuentes: object, conexion: object, run_id: str) -> None:
+        capturado["run_id"] = run_id
+        capturado["fuentes"] = fuentes
+        del config, conexion
+
     monkeypatch.setenv("NODE_ENV", "production")
     monkeypatch.setenv("OLTP_DSN", "postgresql://oltp:clave@host/oltp")
     monkeypatch.setenv("ATLAS_URI", "mongodb://host:27017")
     monkeypatch.setenv("DW_DSN", "postgresql://dw:clave@host/dw")
+    monkeypatch.setattr("etl_worker.cli.asegurar_esquema_dw", lambda *_: None)
+    monkeypatch.setattr("etl_worker.cli.conectar_oltp", lambda dsn: ConexionFalsa())
+    monkeypatch.setattr("etl_worker.cli.conectar_dw", lambda dsn: ConexionFalsa())
+    monkeypatch.setitem(sys.modules, "pymongo", type("M", (), {"MongoClient": lambda *a, **k: MongoFalso()})())
+    monkeypatch.setattr("etl_worker.cli.cargar", cargar_falso)
 
-    assert main(["--load"]) == 1
+    assert main(["--load"]) == 0
+    assert "run_id" in capturado
 
 
 def test_load_compone_fuentes_reales_y_cierra_todo(monkeypatch: pytest.MonkeyPatch) -> None:
     class CursorFalso:
-        def execute(self, sql: str, params: tuple[object, ...]) -> None:
+        def execute(self, sql: str, params: tuple[object, ...] = ()) -> None:
             del sql, params
 
         def fetchall(self) -> list[dict[str, object]]:
             return []
 
+        def fetchone(self) -> object | None:
+            return (1,)
+
+        def __enter__(self) -> "CursorFalso":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
     class ConexionFalsa:
         def __init__(self) -> None:
             self.cursor_falso = CursorFalso()
             self.cerrada = False
+            self.autocommit = False
 
         def cursor(self) -> CursorFalso:
             return self.cursor_falso
 
         def close(self) -> None:
             self.cerrada = True
+
+        def rollback(self) -> None:
+            return None
+
+        def __enter__(self) -> "ConexionFalsa":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
 
     class BaseFalsa:
         def get_collection(self, nombre: str) -> object:
